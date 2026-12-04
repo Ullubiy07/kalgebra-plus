@@ -17,6 +17,7 @@
  *************************************************************************************/
 
 #include "functionedit.h"
+#include "formulainput.h"
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -118,7 +119,36 @@ FunctionEdit::FunctionEdit(QWidget *parent)
     connect(m_remove, &QAbstractButton::clicked, this, &FunctionEdit::removeEditingPlot);
 
     topLayout->addWidget(m_name);
-    topLayout->addWidget(m_func);
+    m_inputTabs = new QTabWidget(this);
+    m_inputTabs->setObjectName(QStringLiteral("function_input_modes"));
+    m_formulaInput = new FormulaInput(this);
+    m_inputTabs->addTab(m_formulaInput, i18n("Formula"));
+    m_inputTabs->addTab(m_func, i18n("Text"));
+    topLayout->addWidget(m_inputTabs);
+    connect(m_formulaInput, &FormulaInput::expressionEdited, this, [this](const QString &expression) {
+        if (m_inputTabs->currentWidget() == m_formulaInput) {
+            m_func->setText(expression);
+            m_func->document()->setModified(true);
+        }
+    });
+    connect(m_formulaInput, &FormulaInput::validityChanged, this, [this](bool valid) {
+        if (m_inputTabs->currentWidget() == m_formulaInput && !valid) m_ok->setEnabled(false);
+    });
+    connect(m_formulaInput, &FormulaInput::submitRequested, this, &FunctionEdit::ok);
+    connect(m_formulaInput, &FormulaInput::sourceNotSupported, this, [this](const QString &error) {
+        m_inputTabs->setTabToolTip(0, error);
+        m_inputTabs->setCurrentWidget(m_func);
+    });
+    connect(m_inputTabs, &QTabWidget::currentChanged, this, [this] {
+        if (m_inputTabs->currentWidget() == m_formulaInput) {
+            m_ok->setEnabled(false);
+            m_formulaInput->setExpression(m_func->toPlainText());
+            m_formulaInput->focusEditor();
+        } else {
+            edit();
+            m_func->setFocus();
+        }
+    });
     topLayout->addWidget(m_color);
     topLayout->addLayout(validLayout);
     topLayout->addWidget(m_viewTabs);
@@ -144,6 +174,7 @@ FunctionEdit::~FunctionEdit()
 void FunctionEdit::clear()
 {
     m_func->setText(QString());
+    m_formulaInput->setExpression(QString());
     m_funcsModel->clear();
     edit();
 }
@@ -151,6 +182,7 @@ void FunctionEdit::clear()
 void FunctionEdit::setFunction(const QString &newText)
 {
     m_func->setText(newText);
+    m_formulaInput->setExpression(newText);
     m_func->document()->setModified(true);
 }
 
@@ -279,13 +311,14 @@ void FunctionEdit::edit()
 
 void FunctionEdit::ok()
 {
-    if (m_ok->isEnabled())
+    if (m_ok->isEnabled() && (m_inputTabs->currentWidget() != m_formulaInput || m_formulaInput->isValid()))
         Q_EMIT accept();
 }
 
 void FunctionEdit::focusInEvent(QFocusEvent *)
 {
-    m_func->setFocus();
+    if (m_inputTabs->currentWidget() == m_formulaInput) m_formulaInput->focusEditor();
+    else m_func->setFocus();
 }
 
 PlaneCurve *FunctionEdit::createFunction() const

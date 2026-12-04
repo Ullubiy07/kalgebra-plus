@@ -1,0 +1,112 @@
+--- a/src/kalgebra.cpp
++++ b/src/kalgebra.cpp
+@@ -229,6 +229,7 @@
+     b_funcsModel = new Analitza::PlotsModel(this);
+ 
+     m_graph2d = new Analitza::PlotsView2D(m_tabs);
++    m_graph2d->setObjectName(QStringLiteral("main_plot2d"));
+     m_graph2d->setTicksShown(Qt::Orientation(0));
+     m_graph2d->setModel(b_funcsModel);
+ 
+@@ -285,6 +286,14 @@
+     b_menu = menuBar()->addMenu(i18n("2&D Graph"));
+     QAction *b_actions[6];
+     b_actions[0] = b_menu->addAction(i18n("&Grid"), this, &KAlgebra::toggleSquares);
++    b_actions[0]->setObjectName(QStringLiteral("show_grid"));
++    auto *axisLabels = b_menu->addAction(i18n("Axis &Labels"));
++    axisLabels->setObjectName(QStringLiteral("show_axis_labels"));
++    axisLabels->setCheckable(true);
++    axisLabels->setChecked(bool(m_graph2d->ticksShown()));
++    connect(axisLabels, &QAction::toggled, this, [this](bool visible) {
++        m_graph2d->setTicksShown(visible ? (Qt::Horizontal | Qt::Vertical) : Qt::Orientations{});
++    });
+     b_actions[1] = b_menu->addAction(i18n("&Keep Aspect Ratio"), this, &KAlgebra::toggleKeepAspect);
+     b_menu->addAction(KStandardAction::save(this, SLOT(saveGraph()), this));
+     b_menu->addSeparator();
+@@ -308,7 +317,7 @@
+     res->addAction(b_actions[5]);
+ 
+     b_actions[0]->setCheckable(true);
+-    b_actions[0]->setChecked(true);
++    b_actions[0]->setChecked(m_graph2d->showGrid());
+     b_actions[1]->setCheckable(true);
+     b_actions[1]->setChecked(true);
+     b_actions[2]->setCheckable(true);
+@@ -618,9 +627,9 @@
+     }
+ }
+ 
+-void KAlgebra::toggleSquares()
+-{
+-    m_graph2d->setTicksShown(m_graph2d->ticksShown() ? (Qt::Horizontal | Qt::Vertical) : ~(Qt::Horizontal | Qt::Vertical));
++void KAlgebra::toggleSquares(bool visible)
++{
++    m_graph2d->setShowGrid(visible);
+ }
+ 
+ void KAlgebra::toggleKeepAspect()
+--- a/src/kalgebra.h
++++ b/src/kalgebra.h
+@@ -108,7 +108,7 @@
+     void remove_func();
+     void edit_func(const QModelIndex &);
+     void edit_var(const QModelIndex &);
+-    void toggleSquares();
++    void toggleSquares(bool visible);
+     void toggleKeepAspect();
+     void set_res_low();
+     void set_res_std();
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -35,3 +35,12 @@
+ install(FILES kalgebra.xml DESTINATION ${KDE_INSTALL_DATADIR}/katepart5/syntax )
+ install(FILES org.kde.kalgebra.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+ 
++
++# Local regression check exercises the actual KAlgebra actions and graph rendering.
++if(KALGEBRA_LOCAL_UI_TEST)
++    get_target_property(local_sources kalgebra SOURCES)
++    list(REMOVE_ITEM local_sources main.cpp)
++    add_executable(kalgebra-grid-check ${local_sources} grid-check.cpp)
++    get_target_property(local_libraries kalgebra LINK_LIBRARIES)
++    target_link_libraries(kalgebra-grid-check PRIVATE ${local_libraries})
++endif()
+--- /dev/null
++++ b/src/grid-check.cpp
+@@ -0,0 +1,36 @@
++#include "kalgebra.h"
++#include <QApplication>
++#include <QAction>
++#include <QImage>
++#include <cstdio>
++#include <analitzagui/plotsview2d.h>
++int main(int argc, char **argv) {
++    QApplication app(argc, argv);
++    QCoreApplication::setApplicationName(QStringLiteral("kalgebra-grid-check"));
++    KAlgebra window;
++    window.resize(900,600);
++    window.show();
++    app.processEvents();
++    auto *grid=window.findChild<QAction *>(QStringLiteral("show_grid"));
++    auto *labels=window.findChild<QAction *>(QStringLiteral("show_axis_labels"));
++    auto *view=window.findChild<Analitza::PlotsView2D *>(QStringLiteral("main_plot2d"));
++    if(!grid || !labels || !view) return 1;
++    if(!grid->isChecked() || !view->showGrid() || labels->isChecked() || view->ticksShown()) return 2;
++    if(!view->actions().contains(grid) || !view->actions().contains(labels)) return 3;
++    auto image=[&] { app.processEvents(); return view->grab().toImage(); };
++    for(int round=0; round<3; ++round) {
++        auto old=image(); auto oldLabels=view->ticksShown();
++        grid->trigger();
++        if(grid->isChecked()!=view->showGrid() || oldLabels!=view->ticksShown() || old==image()) return 4;
++        old=image(); const bool oldGrid=view->showGrid();
++        labels->trigger();
++        if(labels->isChecked()!=bool(view->ticksShown()) || view->showGrid()!=oldGrid || old==image()) return 5;
++        old=image(); oldLabels=view->ticksShown();
++        grid->trigger();
++        if(grid->isChecked()!=view->showGrid() || oldLabels!=view->ticksShown() || old==image()) return 6;
++        old=image(); labels->trigger();
++        if(labels->isChecked()!=bool(view->ticksShown()) || old==image()) return 7;
++    }
++    puts("PASS: actual Grid and Axis Labels actions toggle rendered lines and numbers independently across repeated clicks; both are in the context menu");
++    return 0;
++}

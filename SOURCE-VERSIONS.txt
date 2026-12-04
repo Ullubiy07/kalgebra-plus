@@ -1,0 +1,6 @@
+KAlgebra 26.08.3: 2cd273f12fe09c998b0d5b1aa4776c696be3ca48
+Analitza 26.08.3: ec127be83acf54b91f70104d423074ff810c96f3
+Eigen 3.4.0
+Runtime org.kde.Platform//6.11
+BaseApp io.qt.qtwebengine.BaseApp//6.11
+MathLive 0.111.4 (official npm SHA-512 verified; see mathlive-package.json)

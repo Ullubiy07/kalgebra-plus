@@ -1,0 +1,120 @@
+{
+  "app-id": "org.kde.kalgebra.Local",
+  "runtime": "org.kde.Platform",
+  "runtime-version": "6.11",
+  "sdk": "org.kde.Sdk",
+  "command": "kalgebra-local",
+  "rename-desktop-file": "org.kde.kalgebra.desktop",
+  "rename-icon": "kalgebra",
+  "finish-args": [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri",
+    "--filesystem=xdg-documents",
+    "--env=KALGEBRA_HIDE_GUIDES=1",
+    "--env=KALGEBRA_START_2D=1",
+    "--share=network",
+    "--env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess",
+    "--env=QTWEBENGINE_DICTIONARIES_PATH=/app/qtwebengine_dictionaries"
+  ],
+  "modules": [
+    {
+      "name": "eigen",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DBUILD_TESTING=OFF"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "sources/eigen-3.4.0"
+        }
+      ],
+      "builddir": true
+    },
+    {
+      "name": "analitza",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DBUILD_TESTING=OFF",
+        "-DCMAKE_BUILD_TYPE=Release"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "sources/analitza"
+        }
+      ]
+    },
+    {
+      "name": "kalgebra",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DBUILD_TESTING=OFF",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Plasma=ON",
+        "-DKALGEBRA_LOCAL_UI_TEST=ON"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "sources/kalgebra"
+        },
+        {
+          "type": "file",
+          "path": "kalgebra-local"
+        },
+        {
+          "type": "file",
+          "path": "branding.py"
+        },
+        {
+          "type": "file",
+          "path": "kalgebra-plus.svg"
+        }
+      ],
+      "post-install": [
+        "QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.5 QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess /run/build/kalgebra/bin/kalgebra-formula-check",
+        "QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.5 QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess KALGEBRA_START_2D=1 KALGEBRA_HIDE_GUIDES=1 /run/build/kalgebra/bin/kalgebra-grid-check",
+        "install -Dm755 /run/build/kalgebra/kalgebra-local /app/bin/kalgebra-local",
+        "python3 /run/build/kalgebra/branding.py /app"
+      ]
+    },
+    {
+      "name": "local-check",
+      "buildsystem": "simple",
+      "build-commands": [
+        "c++ -fPIC pan-check.cpp -o pan-check -I/app/include/Analitza6 -L/app/lib -Wl,-rpath,/app/lib -lAnalitzaWidgets -lAnalitzaPlot $(pkg-config --cflags --libs Qt6Widgets)",
+        "QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.5 KALGEBRA_HIDE_GUIDES=1 KALGEBRA_START_2D=1 ./pan-check"
+      ],
+      "sources": [
+        {
+          "type": "file",
+          "path": "pan-check.cpp"
+        }
+      ]
+    }
+  ],
+  "rename-appdata-file": "org.kde.kalgebra.appdata.xml",
+  "build-options": {
+    "env": {
+      "CMAKE_BUILD_PARALLEL_LEVEL": "4"
+    }
+  },
+  "base": "io.qt.qtwebengine.BaseApp",
+  "base-version": "6.11",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/share/doc",
+    "/share/man",
+    "/share/aclocal",
+    "/mkspecs",
+    "/lib/*.a"
+  ],
+  "cleanup-commands": [
+    "/app/cleanup-BaseApp.sh"
+  ]
+}

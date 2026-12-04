@@ -229,6 +229,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     b_funcsModel = new Analitza::PlotsModel(this);
 
     m_graph2d = new Analitza::PlotsView2D(m_tabs);
+    m_graph2d->setObjectName(QStringLiteral("main_plot2d"));
     m_graph2d->setTicksShown(Qt::Orientation(0));
     m_graph2d->setModel(b_funcsModel);
 
@@ -285,6 +286,14 @@ KAlgebra::KAlgebra(QWidget *parent)
     b_menu = menuBar()->addMenu(i18n("2&D Graph"));
     QAction *b_actions[6];
     b_actions[0] = b_menu->addAction(i18n("&Grid"), this, &KAlgebra::toggleSquares);
+    b_actions[0]->setObjectName(QStringLiteral("show_grid"));
+    auto *axisLabels = b_menu->addAction(i18n("Axis &Labels"));
+    axisLabels->setObjectName(QStringLiteral("show_axis_labels"));
+    axisLabels->setCheckable(true);
+    axisLabels->setChecked(bool(m_graph2d->ticksShown()));
+    connect(axisLabels, &QAction::toggled, this, [this](bool visible) {
+        m_graph2d->setTicksShown(visible ? (Qt::Horizontal | Qt::Vertical) : Qt::Orientations{});
+    });
     b_actions[1] = b_menu->addAction(i18n("&Keep Aspect Ratio"), this, &KAlgebra::toggleKeepAspect);
     b_menu->addAction(KStandardAction::save(this, SLOT(saveGraph()), this));
     b_menu->addSeparator();
@@ -308,7 +317,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     res->addAction(b_actions[5]);
 
     b_actions[0]->setCheckable(true);
-    b_actions[0]->setChecked(true);
+    b_actions[0]->setChecked(m_graph2d->showGrid());
     b_actions[1]->setCheckable(true);
     b_actions[1]->setChecked(true);
     b_actions[2]->setCheckable(true);
@@ -618,9 +627,9 @@ void KAlgebra::save3DGraph()
     }
 }
 
-void KAlgebra::toggleSquares()
+void KAlgebra::toggleSquares(bool visible)
 {
-    m_graph2d->setTicksShown(m_graph2d->ticksShown() ? (Qt::Horizontal | Qt::Vertical) : ~(Qt::Horizontal | Qt::Vertical));
+    m_graph2d->setShowGrid(visible);
 }
 
 void KAlgebra::toggleKeepAspect()

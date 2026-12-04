@@ -7,6 +7,8 @@ target_sources(kalgebra PRIVATE
     consolemodel.h
     dictionary.cpp
     dictionary.h
+    formulainput.cpp
+    formulainput.h
     functionedit.cpp
     functionedit.h
     kalgebra.cpp
@@ -23,7 +25,9 @@ target_sources(kalgebra PRIVATE
 file(GLOB ICONS_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/../icons/*-apps-kalgebra.png")
 ecm_add_app_icon(kalgebra ICONS ${ICONS_SRCS})
 
-target_link_libraries(kalgebra Qt::Widgets Qt::PrintSupport Qt::WebEngineWidgets KF6::I18n
+find_package(Qt6 REQUIRED COMPONENTS WebChannel)
+
+target_link_libraries(kalgebra Qt6::WebChannel Qt::Widgets Qt::PrintSupport Qt::WebEngineWidgets KF6::I18n
                                KF6::CoreAddons KF6::WidgetsAddons KF6::ConfigWidgets
                                KF6::XmlGui # HelpMenu
                                KF6::KIOCore
@@ -35,3 +39,19 @@ install(PROGRAMS org.kde.kalgebra.desktop DESTINATION ${KDE_INSTALL_APPDIR} )
 install(FILES kalgebra.xml DESTINATION ${KDE_INSTALL_DATADIR}/katepart5/syntax )
 install(FILES org.kde.kalgebra.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 
+
+# Local regression check exercises the actual KAlgebra actions and graph rendering.
+if(KALGEBRA_LOCAL_UI_TEST)
+    get_target_property(local_sources kalgebra SOURCES)
+    list(REMOVE_ITEM local_sources main.cpp)
+    add_executable(kalgebra-grid-check ${local_sources} grid-check.cpp)
+    get_target_property(local_libraries kalgebra LINK_LIBRARIES)
+    target_link_libraries(kalgebra-grid-check PRIVATE ${local_libraries})
+endif()
+
+install(DIRECTORY formula-assets/ DESTINATION ${KDE_INSTALL_DATADIR}/kalgebra/formula)
+
+if(KALGEBRA_LOCAL_UI_TEST)
+    add_executable(kalgebra-formula-check formula-check.cpp formulainput.cpp formulainput.h)
+    target_link_libraries(kalgebra-formula-check PRIVATE Qt::Widgets Qt::WebEngineWidgets Qt6::WebChannel KF6::I18n KF6::Analitza)
+endif()

@@ -27,6 +27,7 @@
 #include <KColorCombo>
 
 class QTabWidget;
+class FormulaInput;
 namespace Analitza
 {
 class Variables;
@@ -128,6 +129,8 @@ private:
     void focusInEvent(QFocusEvent *) override;
 
     Analitza::ExpressionEdit *m_func;
+    FormulaInput *m_formulaInput;
+    QTabWidget *m_inputTabs;
     Analitza::ExpressionEdit *m_uplimit, *m_downlimit;
     double m_calcUplimit, m_calcDownlimit;
     QLineEdit *m_name;

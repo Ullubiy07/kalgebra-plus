@@ -1,0 +1,4 @@
+#!/bin/sh
+export KALGEBRA_HIDE_GUIDES=1
+export KALGEBRA_START_2D=1
+exec /app/bin/kalgebra "$@"

@@ -1,0 +1,103 @@
+--- a/analitzawidgets/plotsview2d.cpp
++++ b/analitzawidgets/plotsview2d.cpp
+@@ -24,6 +24,7 @@
+ #include <QFile>
+ #include <QDebug>
+ #include <QTimer>
++#include <QTabWidget>
+ #include <QPropertyAnimation>
+ #include <QItemSelectionModel>
+ #include <QCoreApplication>
+@@ -46,7 +47,7 @@
+     , m_selection(nullptr)
+ {
+     this->setFocusPolicy(Qt::ClickFocus);
+-    this->setCursor(Qt::CrossCursor);
++    this->setCursor(Qt::OpenHandCursor);
+     
+     this->setMouseTracking(!m_readonly);
+     this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+@@ -65,6 +66,17 @@
+     //END
+     
+     this->setAutoFillBackground(false);
++
++    if (qEnvironmentVariableIsSet("KALGEBRA_START_2D")) {
++        if (auto *tabs = qobject_cast<QTabWidget *>(parent)) {
++            QTimer::singleShot(0, this, [this, tabs] {
++                if (tabs->indexOf(this) >= 0) {
++                    tabs->setCurrentWidget(this);
++                    setFocus();
++                }
++            });
++        }
++    }
+ }
+ 
+ PlotsView2D::~PlotsView2D() {}
+@@ -73,8 +85,12 @@
+ {
+     if (!valid)
+     {
+-        if (buffer.isNull() || buffer.size()!=size())
+-            buffer = QPixmap(size());
++        const qreal dpr = devicePixelRatioF();
++        const QSize pixelSize = (QSizeF(size()) * dpr).toSize();
++        if (buffer.isNull() || buffer.size() != pixelSize || buffer.devicePixelRatioF() != dpr) {
++            buffer = QPixmap(pixelSize);
++            buffer.setDevicePixelRatio(dpr);
++        }
+         buffer.fill(backgroundColor());
+     
+         drawFunctions(&buffer);
+@@ -89,7 +105,7 @@
+ //  finestra.setRenderHint(QPainter::Antialiasing, true);
+     
+     //NOTE GSOC 2012 better guards : model()->rowCount() > 0 && !mark.isNull() ... si no se cumplen que no dibuje las lineas rojas
+-    if(!m_readonly && mode==None) {
++    if(!m_readonly && mode==None && !qEnvironmentVariableIsSet("KALGEBRA_HIDE_GUIDES")) {
+         //QPointF ultim = toWidget(mark);
+         QPointF ultim(cursorPos);
+         
+@@ -173,11 +189,11 @@
+     if(!m_readonly && (e->button()==Qt::LeftButton || e->button()==Qt::MiddleButton)) {
+         last = press = e->pos();
+         ant = toViewport(e->pos());
+-        this->setCursor(QCursor(Qt::PointingHandCursor));
+-        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && e->modifiers()&Qt::ControlModifier))
++        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && !(e->modifiers()&Qt::ControlModifier)))
+             mode=Pan;
+         else if(e->button()==Qt::LeftButton)
+             mode=Selection;
++        this->setCursor(mode == Pan ? Qt::ClosedHandCursor : Qt::CrossCursor);
+     }
+ }
+ 
+@@ -186,7 +202,7 @@
+     if(m_readonly)
+         this->setCursor(Qt::ArrowCursor);
+     else
+-        this->setCursor(Qt::CrossCursor);
++        this->setCursor(Qt::OpenHandCursor);
+     
+     if(!m_readonly && mode==Selection) {
+         QPointF pd = toViewport(e->pos())-toViewport(press);
+@@ -273,7 +289,8 @@
+ void PlotsView2D::resizeEvent(QResizeEvent * ev)
+ {
+     if (ev->size() != buffer.size()) {
+-        buffer = QPixmap(ev->size());
++        buffer = QPixmap((QSizeF(ev->size()) * devicePixelRatioF()).toSize());
++        buffer.setDevicePixelRatio(devicePixelRatioF());
+         setPaintedSize(ev->size());
+     }
+ }
+@@ -316,7 +333,7 @@
+ void PlotsView2D::setReadOnly(bool ro)
+ {
+     m_readonly=ro;
+-    setCursor(ro ? Qt::ArrowCursor : Qt::CrossCursor);
++    setCursor(ro ? Qt::ArrowCursor : Qt::OpenHandCursor);
+     setMouseTracking(!ro);
+ }
+ 

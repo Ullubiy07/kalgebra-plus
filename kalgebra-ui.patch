@@ -1,0 +1,28 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -21,6 +21,9 @@
+ #include <KAboutData>
+ #include <KLocalizedString>
+ #include <QApplication>
++#include <QAction>
++#include <QMenuBar>
++#include <QKeySequence>
+ #include <QCommandLineParser>
+ 
+ int main(int argc, char *argv[])
+@@ -46,6 +49,15 @@
+     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("kalgebra")));
+ 
+     KAlgebra widget;
++    auto *menu = widget.menuBar();
++    auto *showMenu = new QAction(i18n("Show Menu Bar"), &widget);
++    showMenu->setObjectName(QStringLiteral("kalgebraPlusShowMenuBar"));
++    showMenu->setCheckable(true);
++    showMenu->setChecked(false);
++    showMenu->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
++    widget.addAction(showMenu);
++    QObject::connect(showMenu, &QAction::toggled, menu, &QWidget::setVisible);
++    menu->hide();
+     widget.show();
+ 
+     return app.exec();

@@ -108,7 +108,7 @@ private Q_SLOTS:
     void remove_func();
     void edit_func(const QModelIndex &);
     void edit_var(const QModelIndex &);
-    void toggleSquares();
+    void toggleSquares(bool visible);
     void toggleKeepAspect();
     void set_res_low();
     void set_res_std();
