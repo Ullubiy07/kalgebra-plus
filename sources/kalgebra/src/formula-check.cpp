@@ -115,6 +115,25 @@ int main(int argc, char **argv)
             std::fprintf(stderr,"FAILED FUNCTION: %s\n",qPrintable(item.first)); return 10;
         }
     }
+    bool dropdownDone=false, dropdownValid=false;
+    view->page()->runJavaScript(QStringLiteral(R"JS(
+        (()=>{
+            for(const name of KAlgebraFormula.functionNames){
+                field.setValue('x',{silenceNotifications:true});
+                field.executeCommand('selectAll');
+                functionSelect.value=name;functionSelect.onchange();
+                const latex=field.getValue().replace(/\\placeholder\{[^}]*\}/g,'2');
+                const args=['min','max','gcd','lcm'].includes(name)?'x,2':'x';
+                const actual=KAlgebraFormula.fromLatex(latex,api.convertLatexToAsciiMath);
+                if(actual!==KAlgebraFormula.parseAscii(name+'('+args+')'))throw Error(name+': '+latex);
+                field.setValue(latex,{silenceNotifications:true});
+            }
+            send();
+            return true;
+        })()
+    )JS"),[&](const QVariant &result){dropdownValid=result.toBool();dropdownDone=true;});
+    if(!waitFor([&]{return dropdownDone && editor.isValid();}) || !dropdownValid){std::fputs("FAIL: Functions dropdown insertion\n",stderr);return 11;}
+    std::puts("PASS: every Functions dropdown entry survives interactive MathLive serialization");
     view->page()->runJavaScript(QStringLiteral("bridge.submit();"));
     if (!waitFor([&] { return submitted==1; })) return 5;
     const int before=edited;

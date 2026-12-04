@@ -73,9 +73,11 @@
   }
   function fromLatex(latex, converter) {
     if (latex.length > 4000) throw new Error('Formula is too long.');
-    latex=latex.replace(/\\operatorname\{([A-Za-z]+)\}/g,(all,name)=>{
+    // Interactive MathLive insertion can serialize upright function names as mathrm.
+    latex=latex.replace(/\\operatorname\{\\mathrm\{([A-Za-z]+)\}\}/g,'\\operatorname{$1}');
+    latex=latex.replace(/\\(?:operatorname|mathrm)\{([A-Za-z]+)\}/g,(all,name)=>{
       if(!functions.has(aliases[name]||name))throw new Error('Unsupported function: '+name);
-      return all;
+      return '\\operatorname{'+name+'}';
     });
     const commands = latex.match(/\\[A-Za-z]+/g) || [];
     const allowed = new Set(['frac','dfrac','tfrac','sqrt','sin','cos','tan','exp','ln','pi','left','right','cdot','times','div','quad','qquad','placeholder','operatorname','lfloor','rfloor','lceil','rceil',...functions]);

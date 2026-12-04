@@ -34,6 +34,12 @@ console.log('PASS: formula semantics, round trips, precedence, implicit multipli
 
 const extras=JSON.parse((await import('node:fs')).readFileSync(new URL('./extra-functions.json',import.meta.url),'utf8'));
 for(const [raw] of extras){const canonical=parseAscii(raw);assert.equal(fromLatex(toLatex(raw),convertLatexToAsciiMath),canonical,raw);}
+for(const name of require('../sources/kalgebra/src/formula-assets/adapter.js').functionNames){
+ const args=['min','max','gcd','lcm'].includes(name)?'x,2':'x';
+ assert.equal(fromLatex('\\mathrm{'+name+'}('+args+')',convertLatexToAsciiMath),parseAscii(name+'('+args+')'),name+' dropdown formatting');
+ assert.equal(fromLatex('\\operatorname{\\mathrm{'+name+'}}('+args+')',convertLatexToAsciiMath),parseAscii(name+'('+args+')'),name+' nested dropdown formatting');
+}
+assert.throws(()=>fromLatex(String.raw`\mathrm{unknown}(x)`,convertLatexToAsciiMath));
 assert.equal(fromLatex(String.raw`\left\lfloor x\right\rfloor`,convertLatexToAsciiMath),'floor(x)');
 assert.equal(fromLatex(String.raw`\left\lceil x\right\rceil`,convertLatexToAsciiMath),'ceiling(x)');
 for(const text of ['sin(x,2)','min()','max(x,)','gcd(,2)'])assert.throws(()=>parseAscii(text));
