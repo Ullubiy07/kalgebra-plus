@@ -1,7 +1,14 @@
 #include "kalgebra.h"
+#include "functionedit.h"
 #include <QApplication>
 #include <QAction>
 #include <QImage>
+#include <QTabWidget>
+#include <QPushButton>
+#include <memory>
+#include <analitzagui/expressionedit.h>
+#include <analitzaplot/planecurve.h>
+#include <analitza/variables.h>
 #include <cstdio>
 #include <analitzagui/plotsview2d.h>
 int main(int argc, char **argv) {
@@ -32,5 +39,35 @@ int main(int argc, char **argv) {
         if(labels->isChecked()!=bool(view->ticksShown()) || old==image()) return 7;
     }
     puts("PASS: actual Grid and Axis Labels actions toggle rendered lines and numbers independently across repeated clicks; both are in the context menu");
+    FunctionEdit editor;
+    editor.setVariables(QSharedPointer<Analitza::Variables>::create());
+    auto *tabs=editor.findChild<QTabWidget *>(QStringLiteral("function_input_modes"));
+    auto *from=editor.findChild<Analitza::ExpressionEdit *>(QStringLiteral("function_from"));
+    auto *to=editor.findChild<Analitza::ExpressionEdit *>(QStringLiteral("function_to"));
+    auto *apply=editor.findChild<QPushButton *>(QStringLiteral("function_apply"));
+    if(!tabs || !from || !to || !apply)return 8;
+    tabs->setCurrentIndex(1);
+    editor.setFunction(QStringLiteral("1-x"));
+    const QList<QPair<double,double>> ranges={{0,2},{-3,-1}};
+    for(const auto &range:ranges){
+        from->setText(QString::number(range.first));
+        to->setText(QString::number(range.second));
+        if(!apply->isEnabled())return 9;
+        std::unique_ptr<Analitza::PlaneCurve> curve(editor.createFunction());
+        if(!curve->hasIntervals() || curve->interval(QStringLiteral("x"))!=range)return 10;
+        curve->update(QRectF(-10,10,20,-20));
+        const auto points=curve->points();
+        if(points.isEmpty())return 11;
+        for(const auto &point:points)
+            if(point.x()<range.first-1e-8 || point.x()>range.second+1e-8)return 12;
+    }
+    from->setText(QStringLiteral("3"));
+    to->setText(QStringLiteral("1"));
+    if(apply->isEnabled())return 13;
+    to->setText(QStringLiteral("4"));
+    if(!apply->isEnabled())return 14;
+    to->setText(QStringLiteral("invalid("));
+    if(apply->isEnabled())return 15;
+    puts("PASS: From/To restrict actual curve samples; reversed and invalid bounds disable OK");
     return 0;
 }

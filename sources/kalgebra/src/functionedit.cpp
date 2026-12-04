@@ -99,6 +99,8 @@ FunctionEdit::FunctionEdit(QWidget *parent)
     options->setLayout(new QVBoxLayout);
     m_uplimit = new ExpressionEdit(options);
     m_downlimit = new ExpressionEdit(options);
+    m_uplimit->setObjectName(QStringLiteral("function_to"));
+    m_downlimit->setObjectName(QStringLiteral("function_from"));
     m_uplimit->setText(QStringLiteral("2*pi"));
     m_downlimit->setText(QStringLiteral("0"));
     options->layout()->addWidget(new QLabel(i18n("From:"), options));
@@ -112,6 +114,7 @@ FunctionEdit::FunctionEdit(QWidget *parent)
 
     QHBoxLayout *m_butts = new QHBoxLayout;
     m_ok = new QPushButton(i18n("OK"), this);
+    m_ok->setObjectName(QStringLiteral("function_apply"));
     m_ok->setIcon(QIcon::fromTheme(QStringLiteral("dialog-ok")));
     m_remove = new QPushButton(i18nc("@action:button", "Remove"), this);
     m_remove->setIcon(QIcon::fromTheme(QStringLiteral("list-remove")));
@@ -220,9 +223,8 @@ void FunctionEdit::updateUplimit()
         Analitza::Expression e = m_uplimit->expression();
         m_calcUplimit = calcExp(e, m_vars, &corr);
         m_uplimit->setCorrect(corr);
-        if (corr)
-            edit();
     }
+    edit();
 }
 
 void FunctionEdit::updateDownlimit()
@@ -232,9 +234,8 @@ void FunctionEdit::updateDownlimit()
         Analitza::Expression e = m_downlimit->expression();
         m_calcDownlimit = calcExp(e, m_vars, &corr);
         m_downlimit->setCorrect(corr);
-        if (corr)
-            edit();
     }
+    edit();
 }
 
 void FunctionEdit::setState(const QString &text, bool negative)
@@ -259,6 +260,7 @@ void FunctionEdit::setState(const QString &text, bool negative)
 /// Let's see if the exp is correct
 void FunctionEdit::edit()
 {
+    m_ok->setEnabled(false);
     if (m_func->text().isEmpty()) {
         m_func->setCorrect(true);
         m_ok->setEnabled(false);
@@ -329,7 +331,7 @@ PlaneCurve *FunctionEdit::createFunction() const
     if (m_calcUplimit != m_calcDownlimit) {
         const auto parameters = curve->parameters();
         for (const QString &var : parameters)
-            curve->setInterval(var, m_calcUplimit, m_calcDownlimit);
+            curve->setInterval(var, m_calcDownlimit, m_calcUplimit);
     }
     return curve;
 }
