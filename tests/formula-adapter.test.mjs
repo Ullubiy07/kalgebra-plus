@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {convertLatexToAsciiMath,convertAsciiMathToLatex} from '../sources/kalgebra/src/formula-assets/mathlive-ssr.min.mjs';
 const require=createRequire(import.meta.url);
-const {parseAscii,fromLatex}=require('../sources/kalgebra/src/formula-assets/adapter.js');
+const {parseAscii,fromLatex,toLatex}=require('../sources/kalgebra/src/formula-assets/adapter.js');
 const evaluate=(expression,x)=>Function('x','sin','cos','tan','sqrt','exp','ln','abs','e','pi','return '+expression.replaceAll('^','**'))(x,Math.sin,Math.cos,Math.tan,Math.sqrt,Math.exp,Math.log,Math.abs,Math.E,Math.PI);
 const cases=[
  [String.raw`\frac{1}{x^2+1}`,x=>1/(x*x+1)],
@@ -31,3 +31,10 @@ assert.equal(parseAscii(''),'');
 assert.equal(parseAscii('x->x^2'),'(x^2)');
 assert.equal(parseAscii('2^3^2'),'(2^(3^2))');
 console.log('PASS: formula semantics, round trips, precedence, implicit multiplication and rejected unsupported/incomplete input');
+
+const extras=JSON.parse((await import('node:fs')).readFileSync(new URL('./extra-functions.json',import.meta.url),'utf8'));
+for(const [raw] of extras){const canonical=parseAscii(raw);assert.equal(fromLatex(toLatex(raw),convertLatexToAsciiMath),canonical,raw);}
+assert.equal(fromLatex(String.raw`\left\lfloor x\right\rfloor`,convertLatexToAsciiMath),'floor(x)');
+assert.equal(fromLatex(String.raw`\left\lceil x\right\rceil`,convertLatexToAsciiMath),'ceiling(x)');
+for(const text of ['sin(x,2)','min()','max(x,)','gcd(,2)'])assert.throws(()=>parseAscii(text));
+console.log('PASS: all extra scalar functions round-trip, floor/ceiling notation and invalid argument lists');

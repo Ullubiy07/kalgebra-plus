@@ -24,7 +24,7 @@ FormulaInput::FormulaInput(QWidget *parent) : QWidget(parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     m_view = new QWebEngineView(this);
-    m_view->setMinimumHeight(155);
+    m_view->setMinimumHeight(180);
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);

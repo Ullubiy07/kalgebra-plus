@@ -77,6 +77,44 @@ int main(int argc, char **argv)
             std::fprintf(stderr,"FAILED LATEX: %s valid=%d edited=%d before=%d\n",qPrintable(item.first),editor.isValid(),edited,before); return 4;
         }
     }
+    const QList<QPair<QString,double>> extraCases={
+        {QStringLiteral("sec(x)"),1.139493927324549},
+        {QStringLiteral("csc(x)"),2.085829642933488},
+        {QStringLiteral("cot(x)"),1.830487721712452},
+        {QStringLiteral("sinh(x)"),0.5210953054937474},
+        {QStringLiteral("cosh(x)"),1.1276259652063807},
+        {QStringLiteral("tanh(x)"),0.46211715726000974},
+        {QStringLiteral("sech(x)"),0.886818883970074},
+        {QStringLiteral("csch(x)"),1.9190347513349437},
+        {QStringLiteral("coth(x)"),2.163953413738653},
+        {QStringLiteral("arcsin(x)"),0.5235987755982989},
+        {QStringLiteral("arccos(x)"),1.0471975511965979},
+        {QStringLiteral("arctan(x)"),0.4636476090008061},
+        {QStringLiteral("arccot(x)"),1.1071487177940904},
+        {QStringLiteral("arccosh(2)"),1.3169578969248168},
+        {QStringLiteral("arccsc(2)"),0.5235987755982989},
+        {QStringLiteral("arccsch(x)"),1.4436354751788103},
+        {QStringLiteral("arcsec(2)"),1.0471975511965979},
+        {QStringLiteral("arcsech(x)"),1.3169578969248168},
+        {QStringLiteral("arcsinh(x)"),0.48121182505960347},
+        {QStringLiteral("arctanh(x)"),0.5493061443340549},
+        {QStringLiteral("log(100)"),2},
+        {QStringLiteral("floor(x)"),0},
+        {QStringLiteral("ceiling(x)"),1},
+        {QStringLiteral("factorial(5)"),120},
+        {QStringLiteral("5!"),120},
+        {QStringLiteral("min(x,2)"),0.5},
+        {QStringLiteral("max(x,2,3)"),3},
+        {QStringLiteral("gcd(12,18)"),6},
+        {QStringLiteral("lcm(12,18)"),36}
+    };
+    for (const auto &item:extraCases) {
+        const int before=edited;
+        editor.setExpression(item.first);
+        if (!waitFor([&] { return edited>before; }) || !editor.isValid() || !numeric(item.second)) {
+            std::fprintf(stderr,"FAILED FUNCTION: %s\n",qPrintable(item.first)); return 10;
+        }
+    }
     view->page()->runJavaScript(QStringLiteral("bridge.submit();"));
     if (!waitFor([&] { return submitted==1; })) return 5;
     const int before=edited;

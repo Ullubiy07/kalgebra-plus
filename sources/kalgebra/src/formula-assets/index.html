@@ -3,14 +3,14 @@
 <style>
 :root{color-scheme:__SCHEME__;--bg:__BG__;--fg:__FG__;--accent:__ACCENT__}
 *{box-sizing:border-box}body{margin:0;padding:7px;background:var(--bg);color:var(--fg);font:13px sans-serif}
-.tools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:7px}button{background:transparent;color:var(--fg);border:1px solid #8886;border-radius:4px;padding:3px 7px;cursor:pointer}button:hover{border-color:var(--accent)}
+.tools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:7px}select{max-width:110px;background:var(--bg);color:var(--fg);border:1px solid #8886;border-radius:4px}button{background:transparent;color:var(--fg);border:1px solid #8886;border-radius:4px;padding:3px 7px;cursor:pointer}button:hover{border-color:var(--accent)}
 math-field{display:block;width:100%;min-height:59px;font-size:23px;background:var(--bg);color:var(--fg);border:1px solid #8888;border-radius:5px;--caret-color:var(--accent);--selection-background-color:#4488bb66}
 math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle){display:none}
 .examples{margin-top:7px;display:flex;gap:4px;align-items:center;font-size:11px;opacity:.85}
 </style>
 <script src="mathlive.min.js"></script><script src="adapter.js"></script><script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head><body>
-<div class="tools"><button data-insert="\frac{#?}{#?}" title="Fraction">a/b</button><button data-insert="{#0}^{#?}" title="Power">x²</button><button data-insert="\sqrt{#0}" title="Square root">√</button><button data-insert="\sin\left(#0\right)">sin</button><button data-insert="\cos\left(#0\right)">cos</button><button data-insert="\pi">π</button></div>
+<div class="tools"><select id="functions" aria-label="Insert function"><option value="">Functions…</option></select><button data-insert="\frac{#?}{#?}" title="Fraction">a/b</button><button data-insert="{#0}^{#?}" title="Power">x²</button><button data-insert="\sqrt{#0}" title="Square root">√</button><button data-insert="\sin\left(#0\right)">sin</button><button data-insert="\cos\left(#0\right)">cos</button><button data-insert="\pi">π</button></div>
 <math-field id="formula" aria-label="Function expression" math-virtual-keyboard-policy="manual" read-only></math-field>
 <div class="examples">Try:<button data-example="\frac{1}{x^2+1}">1/(x²+1)</button><button data-example="e^{-\frac{x^2}{2}}">e^(−x²/2)</button><button data-example="\sin\left(x\right)">sin(x)</button></div>
 <script>
@@ -28,13 +28,21 @@ function send(){
 function setExpression(source){
   try{
     const expression=KAlgebraFormula.parseAscii(source);
-    field.setValue(api.convertAsciiMathToLatex(expression),{silenceNotifications:true});
+    field.setValue(KAlgebraFormula.toLatex(expression),{silenceNotifications:true});
     field.readOnly=false;
     send();
   }catch(error){bridge.unsupportedSource(String(error.message));}
 }
 field.addEventListener('input',send);
 field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();send();if(bridge)bridge.submit();}});
+const functionSelect=document.getElementById('functions');
+for(const name of KAlgebraFormula.functionNames){const option=document.createElement('option');option.value=name;option.textContent=name;functionSelect.appendChild(option);}
+functionSelect.onchange=()=>{
+ const name=functionSelect.value;if(!name)return;
+ const special={floor:'\\lfloor#0\\rfloor',ceiling:'\\lceil#0\\rceil',factorial:'{#0}!',sqrt:'\\sqrt{#0}',abs:'\\left|#0\\right|'};
+ const latex=special[name]||'\\operatorname{'+name+'}\\left(#0'+(['min','max','gcd','lcm'].includes(name)?',#?':'')+'\\right)';
+ field.focus();field.executeCommand(['insert',latex]);functionSelect.value='';send();
+};
 document.querySelectorAll('[data-insert]').forEach(button=>button.onclick=()=>{field.focus();field.executeCommand(['insert',button.dataset.insert]);send();});
 document.querySelectorAll('[data-example]').forEach(button=>button.onclick=()=>{field.setValue(button.dataset.example);field.focus();send();});
 new QWebChannel(qt.webChannelTransport,channel=>{bridge=channel.objects.editorBridge;bridge.sourceChanged.connect(setExpression);bridge.ready();});
