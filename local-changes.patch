@@ -65,18 +65,21 @@
          //QPointF ultim = toWidget(mark);
          QPointF ultim(cursorPos);
          
-@@ -157,15 +174,26 @@
+@@ -157,15 +174,34 @@
  //  qDebug() << "xxx2 " << viewport;
  }
  
 +bool PlotsView2D::event(QEvent *event)
 +{
-+    if(event->type()==QEvent::NativeGesture){
-+        auto *gesture=static_cast<QNativeGestureEvent *>(event);
-+        if(gesture->gestureType()==Qt::ZoomNativeGesture){
-+            const qreal factor=1+gesture->value();
-+            if(std::isfinite(factor)&&factor>0)scaleViewport(1/factor,gesture->position().toPoint());
-+            event->accept();return true;
++    if (event->type() == QEvent::NativeGesture) {
++        auto *gesture = static_cast<QNativeGestureEvent *>(event);
++        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
++            const qreal factor = 1 + gesture->value();
++            if (std::isfinite(factor) && factor > 0) {
++                scaleViewport(1 / factor, gesture->position().toPoint());
++            }
++            event->accept();
++            return true;
 +        }
 +    }
 +    return QWidget::event(event);
@@ -91,15 +94,20 @@
 -    if(d>0 || (viewport.width()+d > 2 && viewport.height()+d < 2)) {
 -        scaleViewport(d, e->position().toPoint());
 -    }
-+    const qreal steps=e->pixelDelta().isNull()?e->angleDelta().y()/120.0:e->pixelDelta().y()/40.0;
-+    if(qFuzzyIsNull(steps)){e->ignore();return;}
-+    const qreal factor=std::pow(0.97,steps);
-+    if(std::isfinite(factor)&&factor>0)scaleViewport(factor,e->position().toPoint());
++    const qreal steps = e->pixelDelta().isNull() ? e->angleDelta().y() / 120.0 : e->pixelDelta().y() / 40.0;
++    if (qFuzzyIsNull(steps)) {
++        e->ignore();
++        return;
++    }
++    const qreal factor = std::pow(0.97, steps);
++    if (std::isfinite(factor) && factor > 0) {
++        scaleViewport(factor, e->position().toPoint());
++    }
 +    e->accept();
  }
  
  void PlotsView2D::mousePressEvent(QMouseEvent *e)
-@@ -173,11 +201,11 @@
+@@ -173,11 +209,11 @@
      if(!m_readonly && (e->button()==Qt::LeftButton || e->button()==Qt::MiddleButton)) {
          last = press = e->pos();
          ant = toViewport(e->pos());
@@ -113,7 +121,7 @@
      }
  }
  
-@@ -186,7 +214,7 @@
+@@ -186,7 +222,7 @@
      if(m_readonly)
          this->setCursor(Qt::ArrowCursor);
      else
@@ -122,7 +130,7 @@
      
      if(!m_readonly && mode==Selection) {
          QPointF pd = toViewport(e->pos())-toViewport(press);
-@@ -273,7 +301,8 @@
+@@ -273,7 +309,8 @@
  void PlotsView2D::resizeEvent(QResizeEvent * ev)
  {
      if (ev->size() != buffer.size()) {
@@ -132,7 +140,7 @@
          setPaintedSize(ev->size());
      }
  }
-@@ -316,7 +345,7 @@
+@@ -316,7 +353,7 @@
  void PlotsView2D::setReadOnly(bool ro)
  {
      m_readonly=ro;

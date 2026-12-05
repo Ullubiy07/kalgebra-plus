@@ -1,0 +1,73 @@
+* {
+  box-sizing:border-box}
+
+body {
+  margin:0;
+  padding:7px;
+  background:var(--bg);
+  color:var(--fg);
+  font:13px sans-serif}
+
+
+.tools {
+  display:flex;
+  gap:4px;
+  flex-wrap:wrap;
+  margin-bottom:7px}
+
+select {
+  max-width:110px;
+  background:var(--bg);
+  color:var(--fg);
+  border:1px solid #8886;
+  border-radius:4px}
+
+button {
+  background:transparent;
+  color:var(--fg);
+  border:1px solid #8886;
+  border-radius:4px;
+  padding:3px 7px;
+  cursor:pointer}
+
+button:hover {
+  border-color:var(--accent)}
+
+
+math-field {
+  display:block;
+  width:100%;
+  min-height:59px;
+  font-size:23px;
+  background:var(--bg);
+  color:var(--fg);
+  border:1px solid #8888;
+  border-radius:5px;
+  --caret-color:var(--accent);
+  --selection-background-color:#4488bb66}
+
+
+math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle) {
+  display:none}
+
+
+.examples {
+  margin-top:7px;
+  display:flex;
+  gap:4px;
+  align-items:center;
+  font-size:11px;
+  opacity:.85}
+
+
+.compact .tools {
+  display:none}
+
+.compact {
+  padding:3px;
+  overflow:hidden}
+
+.compact math-field {
+  min-height:44px;
+  border:0;
+  background:transparent}

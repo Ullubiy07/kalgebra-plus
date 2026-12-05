@@ -176,12 +176,15 @@ void PlotsView2D::paintEvent(QPaintEvent * )
 
 bool PlotsView2D::event(QEvent *event)
 {
-    if(event->type()==QEvent::NativeGesture){
-        auto *gesture=static_cast<QNativeGestureEvent *>(event);
-        if(gesture->gestureType()==Qt::ZoomNativeGesture){
-            const qreal factor=1+gesture->value();
-            if(std::isfinite(factor)&&factor>0)scaleViewport(1/factor,gesture->position().toPoint());
-            event->accept();return true;
+    if (event->type() == QEvent::NativeGesture) {
+        auto *gesture = static_cast<QNativeGestureEvent *>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+            const qreal factor = 1 + gesture->value();
+            if (std::isfinite(factor) && factor > 0) {
+                scaleViewport(1 / factor, gesture->position().toPoint());
+            }
+            event->accept();
+            return true;
         }
     }
     return QWidget::event(event);
@@ -189,10 +192,15 @@ bool PlotsView2D::event(QEvent *event)
 
 void PlotsView2D::wheelEvent(QWheelEvent *e)
 {
-    const qreal steps=e->pixelDelta().isNull()?e->angleDelta().y()/120.0:e->pixelDelta().y()/40.0;
-    if(qFuzzyIsNull(steps)){e->ignore();return;}
-    const qreal factor=std::pow(0.97,steps);
-    if(std::isfinite(factor)&&factor>0)scaleViewport(factor,e->position().toPoint());
+    const qreal steps = e->pixelDelta().isNull() ? e->angleDelta().y() / 120.0 : e->pixelDelta().y() / 40.0;
+    if (qFuzzyIsNull(steps)) {
+        e->ignore();
+        return;
+    }
+    const qreal factor = std::pow(0.97, steps);
+    if (std::isfinite(factor) && factor > 0) {
+        scaleViewport(factor, e->position().toPoint());
+    }
     e->accept();
 }
 

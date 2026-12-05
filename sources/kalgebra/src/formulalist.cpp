@@ -1,263 +1,611 @@
 #include "formulalist.h"
 #include "formulainput.h"
-#include <QAction>
+#include <KLocalizedString>
 #include <QAbstractItemView>
+#include <QAction>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QEvent>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
-#include <QScrollArea>
-#include <QToolButton>
-#include <QColorDialog>
-#include <QFrame>
-#include <QFontMetrics>
-#include <QLabel>
-#include <QKeyEvent>
-#include <QLineEdit>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <analitza/analyzer.h>
 #include <analitza/expression.h>
 #include <analitza/value.h>
 #include <analitzagui/expressionedit.h>
-#include <analitzaplot/plotsmodel.h>
-#include <analitzaplot/plotsfactory.h>
 #include <analitzaplot/planecurve.h>
-#include <KLocalizedString>
-#include <memory>
+#include <analitzaplot/plotsfactory.h>
+#include <analitzaplot/plotsmodel.h>
 #include <cmath>
+#include <memory>
 
 class FormulaRow : public QFrame {
 public:
-    FormulaRow(FormulaList *owner):QFrame(owner),panel(owner) {
+    FormulaRow(FormulaList *owner)
+        : QFrame(owner)
+        , list(owner)
+    {
         setFrameShape(QFrame::NoFrame);
-        auto *layout=new QVBoxLayout(this);
-        layout->setContentsMargins(5,6,5,7);
-        setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Maximum);
-        auto *bar=new QHBoxLayout;
-        auto *menu=new QMenu(this);
-        visible=new QAction(i18n("Show graph"),this);visible->setCheckable(true);visible->setChecked(true);
-        colorButton=new QPushButton(this);colorButton->setFixedSize(20,20);colorButton->setCheckable(true);colorButton->setChecked(true);colorButton->setFocusPolicy(Qt::NoFocus);colorButton->setToolTip(i18n("Show/hide graph"));
-        colorButton->setObjectName(QStringLiteral("row_color"));colorButton->hide();
-        static const QColor colors[]={QColor("#3daee9"),QColor("#e74c3c"),QColor("#2ecc71"),QColor("#f39c12")};
-        color=colors[owner->m_rows.size()%4];paintColor();
-        auto *textMode=menu->addAction(i18n("Text"));textMode->setCheckable(true);
-        range=menu->addAction(i18n("Range"));range->setCheckable(true);
-        range->setObjectName(QStringLiteral("row_range"));
-        menu->addSeparator();
-        auto *chooseColor=menu->addAction(i18n("Color…"));
-        auto *erase=menu->addAction(i18n("Remove"));
-        erase->setObjectName(QStringLiteral("row_remove"));
-        auto *more=new QToolButton(this);more->setText(QStringLiteral("⋮"));more->setAutoRaise(true);more->setFixedSize(24,24);
-        more->setToolTip(i18n("Options"));
-        connect(more,&QToolButton::clicked,this,[more,menu]{menu->exec(more->mapToGlobal(QPoint(0,more->height())));});
-        stack=new QStackedWidget(this);
-        formula=new FormulaInput(stack,true);stack->addWidget(formula);
-        stack->setFixedHeight(formula->height());
-        connect(formula,&FormulaInput::sizeChanged,this,[this]{if(stack->currentIndex()==0)stack->setFixedHeight(formula->height());});
-        text=new Analitza::ExpressionEdit(stack);text->setFixedHeight(58);text->installEventFilter(panel);stack->addWidget(text);
-        bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignVCenter);bar->addWidget(more,0,Qt::AlignVCenter);layout->addLayout(bar);
-        connect(formula,&FormulaInput::focused,this,[this]{panel->activate(this);});
-        connect(formula,&FormulaInput::contentChanged,this,[this](bool hasContent){if(stack->currentIndex()==0)colorButton->setVisible(hasContent);});
-        connect(formula,&FormulaInput::navigationRequested,this,[this](int direction){panel->navigate(this,direction);});
-        bounds=new QWidget(this);auto *limits=new QHBoxLayout(bounds);limits->setContentsMargins(0,0,0,0);
-        from=new QLineEdit(QStringLiteral("0"),bounds);to=new QLineEdit(QStringLiteral("2*pi"),bounds);
-        from->setObjectName(QStringLiteral("row_from"));to->setObjectName(QStringLiteral("row_to"));
-        limits->addWidget(new QLabel(i18n("From:")));limits->addWidget(from);limits->addWidget(new QLabel(i18n("To:")));limits->addWidget(to);layout->addWidget(bounds);bounds->hide();
-        error=new QLabel(this);error->setWordWrap(true);error->setTextFormat(Qt::PlainText);error->setStyleSheet(QStringLiteral("color:#e58b73"));layout->addWidget(error);error->hide();
-        timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(160);
-        connect(timer,&QTimer::timeout,this,[this]{panel->update(this);});
-        connect(formula,&FormulaInput::expressionEdited,this,[this](const QString &value){if(stack->currentIndex()==0){source=value;timer->start();}});
-        connect(text,&QPlainTextEdit::textChanged,this,[this]{if(stack->currentIndex()==1){source=text->toPlainText();colorButton->setVisible(!source.trimmed().isEmpty());timer->start();}});
-        connect(textMode,&QAction::toggled,this,[this](bool on){
-            panel->activate(this);if(on)formula->blurEditor();stack->setCurrentIndex(on?1:0);
-            stack->setFixedHeight(on?text->height():formula->height());
-            if(on){text->setText(source);text->setFocus();}else {formula->setExpression(source);formula->focusEditor();}
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(5, 6, 5, 7);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        auto *rowLayout = new QHBoxLayout;
+        auto *optionsMenu = new QMenu(this);
+
+        visibilityAction = new QAction(i18n("Show graph"), this);
+        visibilityAction->setCheckable(true);
+        visibilityAction->setChecked(true);
+
+        colorButton = new QPushButton(this);
+        colorButton->setFixedSize(20, 20);
+        colorButton->setCheckable(true);
+        colorButton->setChecked(true);
+        colorButton->setFocusPolicy(Qt::NoFocus);
+        colorButton->setToolTip(i18n("Show/hide graph"));
+        colorButton->setObjectName(QStringLiteral("row_color"));
+        colorButton->hide();
+
+        static const QColor colors[] = { QColor("#3daee9"), QColor("#e74c3c"), QColor("#2ecc71"), QColor("#f39c12") };
+        color = colors[owner->m_rows.size() % 4];
+        updateColorButton();
+
+        auto *textModeAction = optionsMenu->addAction(i18n("Text"));
+        textModeAction->setCheckable(true);
+        rangeAction = optionsMenu->addAction(i18n("Range"));
+        rangeAction->setCheckable(true);
+        rangeAction->setObjectName(QStringLiteral("row_range"));
+        optionsMenu->addSeparator();
+        auto *chooseColorAction = optionsMenu->addAction(i18n("Color…"));
+        auto *removeAction = optionsMenu->addAction(i18n("Remove"));
+        removeAction->setObjectName(QStringLiteral("row_remove"));
+
+        auto *optionsButton = new QToolButton(this);
+        optionsButton->setText(QStringLiteral("⋮"));
+        optionsButton->setAutoRaise(true);
+        optionsButton->setFixedSize(24, 24);
+        optionsButton->setToolTip(i18n("Options"));
+        connect(optionsButton, &QToolButton::clicked, this, [optionsButton, optionsMenu] {
+            optionsMenu->exec(optionsButton->mapToGlobal(QPoint(0, optionsButton->height())));
         });
-        connect(formula,&FormulaInput::sourceNotSupported,this,[textMode]{textMode->setChecked(true);});
-        connect(range,&QAction::toggled,this,[this](bool on){bounds->setVisible(on);timer->start();});
-        for(auto *limit:{from,to})connect(limit,&QLineEdit::textChanged,this,[this]{timer->start();});
-        connect(visible,&QAction::toggled,this,[this](bool shown){
-            if(panel->m_changing)return;
-            QScopedValueRollback<bool> guard(panel->m_changing,true);
-            const auto index=panel->m_model->indexForName(id);
-            if(index.isValid())panel->m_model->setData(index,shown?Qt::Checked:Qt::Unchecked,Qt::CheckStateRole);
+
+        createEditors(rowLayout, optionsButton);
+        layout->addLayout(rowLayout);
+        createRangeInputs(layout);
+
+        updateTimer = new QTimer(this);
+        updateTimer->setSingleShot(true);
+        updateTimer->setInterval(160);
+        connect(updateTimer, &QTimer::timeout, this, [this] {
+            list->updatePlotForRow(this);
         });
-        connect(colorButton,&QPushButton::toggled,visible,&QAction::setChecked);
-        connect(visible,&QAction::toggled,colorButton,&QPushButton::setChecked);
-        connect(chooseColor,&QAction::triggered,this,[this]{
-            auto chosen=QColorDialog::getColor(color,this);if(!chosen.isValid())return;
-            color=chosen;paintColor();QScopedValueRollback<bool> guard(panel->m_changing,true);
-            const auto index=panel->m_model->indexForName(id);
-            if(index.isValid())index.data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>()->setColor(color);
+        connect(formulaEditor, &FormulaInput::expressionEdited, this, [this](const QString &value) {
+            if (inputModes->currentIndex() == 0) {
+                expressionText = value;
+                updateTimer->start();
+            }
         });
-        connect(erase,&QAction::triggered,this,[this]{panel->remove(this);});
+        connect(textEditor, &QPlainTextEdit::textChanged, this, [this] {
+            if (inputModes->currentIndex() == 1) {
+                expressionText = textEditor->toPlainText();
+                colorButton->setVisible(!expressionText.trimmed().isEmpty());
+                updateTimer->start();
+            }
+        });
+        connect(textModeAction, &QAction::toggled, this, [this](bool on) {
+            list->setActiveRow(this);
+            if (on) {
+                formulaEditor->blurEditor();
+            }
+            inputModes->setCurrentIndex(on ? 1 : 0);
+            inputModes->setFixedHeight(on ? textEditor->height() : formulaEditor->height());
+            if (on) {
+                textEditor->setText(expressionText);
+                textEditor->setFocus();
+            } else {
+                formulaEditor->setExpression(expressionText);
+                formulaEditor->focusEditor();
+            }
+        });
+        connect(formulaEditor, &FormulaInput::sourceNotSupported, this, [textModeAction] {
+            textModeAction->setChecked(true);
+        });
+        connect(rangeAction, &QAction::toggled, this, [this](bool on) {
+            rangeInputs->setVisible(on);
+            updateTimer->start();
+        });
+        for (auto *limit : { fromInput, toInput }) {
+            connect(limit, &QLineEdit::textChanged, this, [this] {
+                updateTimer->start();
+            });
+        }
+        connect(visibilityAction, &QAction::toggled, this, [this](bool shown) {
+            if (list->m_updatingModel) {
+                return;
+            }
+            QScopedValueRollback<bool> guard(list->m_updatingModel, true);
+            const auto index = list->m_plotModel->indexForName(plotName);
+            if (index.isValid()) {
+                list->m_plotModel->setData(index, shown ? Qt::Checked : Qt::Unchecked, Qt::CheckStateRole);
+            }
+        });
+        connect(colorButton, &QPushButton::toggled, visibilityAction, &QAction::setChecked);
+        connect(visibilityAction, &QAction::toggled, colorButton, &QPushButton::setChecked);
+        connect(chooseColorAction, &QAction::triggered, this, [this] {
+            auto chosen = QColorDialog::getColor(color, this);
+            if (!chosen.isValid()) {
+                return;
+            }
+            color = chosen;
+            updateColorButton();
+            QScopedValueRollback<bool> guard(list->m_updatingModel, true);
+            const auto index = list->m_plotModel->indexForName(plotName);
+            if (index.isValid()) {
+                index.data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>()->setColor(color);
+            }
+        });
+        connect(removeAction, &QAction::triggered, this, [this] {
+            list->removeRow(this);
+        });
     }
-    void paintEvent(QPaintEvent *event) override {
+    void createEditors(QHBoxLayout *rowLayout, QToolButton *optionsButton)
+    {
+        inputModes = new QStackedWidget(this);
+        formulaEditor = new FormulaInput(inputModes, true);
+        inputModes->addWidget(formulaEditor);
+        inputModes->setFixedHeight(formulaEditor->height());
+        connect(formulaEditor, &FormulaInput::sizeChanged, this, [this] {
+            if (inputModes->currentIndex() == 0) {
+                inputModes->setFixedHeight(formulaEditor->height());
+            }
+        });
+        textEditor = new Analitza::ExpressionEdit(inputModes);
+        textEditor->setFixedHeight(58);
+        textEditor->installEventFilter(list);
+        inputModes->addWidget(textEditor);
+        rowLayout->addWidget(inputModes, 1);
+        rowLayout->addWidget(colorButton, 0, Qt::AlignVCenter);
+        rowLayout->addWidget(optionsButton, 0, Qt::AlignVCenter);
+        connect(formulaEditor, &FormulaInput::focused, this, [this] {
+            list->setActiveRow(this);
+        });
+        connect(formulaEditor, &FormulaInput::contentChanged, this, [this](bool hasContent) {
+            if (inputModes->currentIndex() == 0) {
+                colorButton->setVisible(hasContent);
+            }
+        });
+        connect(formulaEditor, &FormulaInput::navigationRequested, this, [this](int direction) {
+            list->focusAdjacentRow(this, direction);
+        });
+    }
+
+    void createRangeInputs(QVBoxLayout *layout)
+    {
+        rangeInputs = new QWidget(this);
+        auto *rangeLayout = new QHBoxLayout(rangeInputs);
+        rangeLayout->setContentsMargins(0, 0, 0, 0);
+        fromInput = new QLineEdit(QStringLiteral("0"), rangeInputs);
+        toInput = new QLineEdit(QStringLiteral("2*pi"), rangeInputs);
+        fromInput->setObjectName(QStringLiteral("row_from"));
+        toInput->setObjectName(QStringLiteral("row_to"));
+        rangeLayout->addWidget(new QLabel(i18n("From:")));
+        rangeLayout->addWidget(fromInput);
+        rangeLayout->addWidget(new QLabel(i18n("To:")));
+        rangeLayout->addWidget(toInput);
+        layout->addWidget(rangeInputs);
+        rangeInputs->hide();
+        errorLabel = new QLabel(this);
+        errorLabel->setWordWrap(true);
+        errorLabel->setTextFormat(Qt::PlainText);
+        errorLabel->setStyleSheet(QStringLiteral("color:#e58b73"));
+        layout->addWidget(errorLabel);
+        errorLabel->hide();
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
         QFrame::paintEvent(event);
         QPainter painter(this);
-        QColor separator=palette().color(QPalette::Text);separator.setAlpha(85);
-        painter.fillRect(0,height()-1,width(),1,separator);
+        QColor separator = palette().color(QPalette::Text);
+        separator.setAlpha(85);
+        painter.fillRect(0, height() - 1, width(), 1, separator);
     }
-    bool event(QEvent *event) override {
-        const bool result=QFrame::event(event);
-        if(event->type()==QEvent::LayoutRequest&&layout()){
-            const int desired=layout()->sizeHint().height();
-            if(height()!=desired)setFixedHeight(desired);
+    bool event(QEvent *event) override
+    {
+        const bool result = QFrame::event(event);
+        if (event->type() == QEvent::LayoutRequest && layout()) {
+            const int desired = layout()->sizeHint().height();
+            if (height() != desired) {
+                setFixedHeight(desired);
+            }
         }
         return result;
     }
-    void paintColor(){colorButton->setStyleSheet(QStringLiteral("QPushButton{border:2px solid %1;border-radius:10px;background:transparent}QPushButton:checked{background:%1}").arg(color.name()));}
-    FormulaList *panel;
-    QString id,source;
+    void updateColorButton()
+    {
+        colorButton->setStyleSheet(
+            QStringLiteral("QPushButton{border:2px solid "
+                           "%1;border-radius:10px;background:transparent}QPushButton:checked{background:%1}")
+                .arg(color.name()));
+    }
+    FormulaList *list;
+    QString plotName, expressionText;
     QColor color;
-    QAction *visible,*range;
+    QAction *visibilityAction, *rangeAction;
     QPushButton *colorButton;
-    FormulaInput *formula;
-    Analitza::ExpressionEdit *text;
-    QStackedWidget *stack;
-    QWidget *bounds;
-    QLineEdit *from,*to;
-    QLabel *error;
-    QTimer *timer;
+    FormulaInput *formulaEditor;
+    Analitza::ExpressionEdit *textEditor;
+    QStackedWidget *inputModes;
+    QWidget *rangeInputs;
+    QLineEdit *fromInput, *toInput;
+    QLabel *errorLabel;
+    QTimer *updateTimer;
 };
 
-FormulaList::FormulaList(Analitza::PlotsModel *model,const QSharedPointer<Analitza::Variables> &variables,QWidget *parent)
-    :QWidget(parent),m_model(model),m_variables(variables) {
-    setObjectName(QStringLiteral("formula_list"));setMinimumWidth(310);
-    auto *outer=new QVBoxLayout(this);outer->setContentsMargins(0,0,0,0);
-    auto *tools=new QHBoxLayout;
-    auto *functions=new QComboBox(this);functions->setObjectName(QStringLiteral("shared_functions"));functions->addItem(i18n("Functions…"));
-    const QStringList names=QStringLiteral("sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm").split(QLatin1Char(' '));
-    functions->addItems(names);
-    functions->view()->setMinimumWidth(qMax(180,functions->fontMetrics().horizontalAdvance(QStringLiteral("Functions…"))+55));
-    functions->setMinimumContentsLength(8);
-    tools->addWidget(functions);
-    connect(functions,&QComboBox::activated,this,[this,functions](int index){if(index>0)insert(functions->itemText(index),true);functions->setCurrentIndex(0);});
-    const QList<QPair<QString,QString>> buttons={{QStringLiteral("a/b"),QStringLiteral("\\frac{#?}{#?}")},{QStringLiteral("x²"),QStringLiteral("{#0}^{#?}")},{QStringLiteral("√"),QStringLiteral("\\sqrt{#0}")},{QStringLiteral("sin"),QStringLiteral("\\sin\\left(#0\\right)")},{QStringLiteral("cos"),QStringLiteral("\\cos\\left(#0\\right)")},{QStringLiteral("π"),QStringLiteral("\\pi")}};
-    for(const auto &item:buttons){auto *button=new QToolButton(this);button->setText(item.first);button->setFocusPolicy(Qt::NoFocus);tools->addWidget(button);connect(button,&QToolButton::clicked,this,[this,item]{insert(item.second,false);});}
-    auto *add=new QToolButton(this);add->setText(QStringLiteral("+"));add->setToolTip(i18n("Add function"));
+FormulaList::FormulaList(
+    Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent)
+    : QWidget(parent)
+    , m_plotModel(model)
+    , m_variables(variables)
+{
+    setObjectName(QStringLiteral("formula_list"));
+    setMinimumWidth(310);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *toolbarLayout = new QHBoxLayout;
+    auto *functionSelector = new QComboBox(this);
+    functionSelector->setObjectName(QStringLiteral("shared_functions"));
+    functionSelector->addItem(i18n("Functions…"));
+    const QStringList names = QStringLiteral(
+        "sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh "
+        "arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm")
+                                  .split(QLatin1Char(' '));
+    functionSelector->addItems(names);
+    functionSelector->view()->setMinimumWidth(
+        qMax(180, functionSelector->fontMetrics().horizontalAdvance(QStringLiteral("Functions…")) + 55));
+    functionSelector->setMinimumContentsLength(8);
+    toolbarLayout->addWidget(functionSelector);
+    connect(functionSelector, &QComboBox::activated, this, [this, functionSelector](int index) {
+        if (index > 0) {
+            insertIntoActiveRow(functionSelector->itemText(index), true);
+        }
+        functionSelector->setCurrentIndex(0);
+    });
+    const QList<QPair<QString, QString>> insertionButtons = { { QStringLiteral("a/b"),
+                                                                  QStringLiteral("\\frac{#?}{#?}") },
+        { QStringLiteral("x²"), QStringLiteral("{#0}^{#?}") }, { QStringLiteral("√"), QStringLiteral("\\sqrt{#0}") },
+        { QStringLiteral("sin"), QStringLiteral("\\sin\\left(#0\\right)") },
+        { QStringLiteral("cos"), QStringLiteral("\\cos\\left(#0\\right)") },
+        { QStringLiteral("π"), QStringLiteral("\\pi") } };
+    for (const auto &item : insertionButtons) {
+        auto *button = new QToolButton(this);
+        button->setText(item.first);
+        button->setFocusPolicy(Qt::NoFocus);
+        toolbarLayout->addWidget(button);
+        connect(button, &QToolButton::clicked, this, [this, item] {
+            insertIntoActiveRow(item.second, false);
+        });
+    }
+    auto *add = new QToolButton(this);
+    add->setText(QStringLiteral("+"));
+    add->setToolTip(i18n("Add function"));
     add->setObjectName(QStringLiteral("add_formula_row"));
-    connect(add,&QToolButton::clicked,this,[this]{append();navigate(m_rows.last(),0);});
-    tools->addWidget(add);tools->addStretch();outer->addLayout(tools);
-    auto *scroll=new QScrollArea(this);scroll->setWidgetResizable(true);outer->addWidget(scroll);
-    auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(0,0,0,0);m_layout->setSpacing(0);m_layout->addStretch();scroll->setWidget(body);
-    connect(model,&QAbstractItemModel::rowsInserted,this,[this]{sync();});
-    connect(model,&QAbstractItemModel::rowsRemoved,this,[this]{sync();});
-    connect(model,&QAbstractItemModel::modelReset,this,[this]{sync();});
-    connect(model,&QAbstractItemModel::dataChanged,this,[this]{sync();});
-    sync();
+    connect(add, &QToolButton::clicked, this, [this] {
+        appendEmptyRow();
+        focusAdjacentRow(m_rows.last(), 0);
+    });
+    toolbarLayout->addWidget(add);
+    toolbarLayout->addStretch();
+    layout->addLayout(toolbarLayout);
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    layout->addWidget(scroll);
+    auto *body = new QWidget(this);
+    m_rowsLayout = new QVBoxLayout(body);
+    m_rowsLayout->setContentsMargins(0, 0, 0, 0);
+    m_rowsLayout->setSpacing(0);
+    m_rowsLayout->addStretch();
+    scroll->setWidget(body);
+    connect(model, &QAbstractItemModel::rowsInserted, this, [this] {
+        syncRowsFromModel();
+    });
+    connect(model, &QAbstractItemModel::rowsRemoved, this, [this] {
+        syncRowsFromModel();
+    });
+    connect(model, &QAbstractItemModel::modelReset, this, [this] {
+        syncRowsFromModel();
+    });
+    connect(model, &QAbstractItemModel::dataChanged, this, [this] {
+        syncRowsFromModel();
+    });
+    syncRowsFromModel();
 }
-void FormulaList::append(){auto *row=new FormulaRow(this);m_rows.append(row);if(!m_active)m_active=row;m_layout->insertWidget(m_layout->count()-1,row);}
-void FormulaList::sync(){
-    if(m_changing)return;
-    QScopedValueRollback<bool> guard(m_changing,true);
-    for(auto *row:QList<FormulaRow *>(m_rows)){
-        if(!row->id.isEmpty()&&!m_model->indexForName(row->id).isValid()){m_rows.removeOne(row);m_layout->removeWidget(row);row->deleteLater();}
+
+void FormulaList::appendEmptyRow()
+{
+    auto *row = new FormulaRow(this);
+    m_rows.append(row);
+    if (!m_activeRow) {
+        m_activeRow = row;
     }
-    for(int i=0;i<m_model->rowCount();++i){
-        auto *plot=m_model->index(i).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>();
-        FormulaRow *row=nullptr;
-        for(auto *candidate:m_rows)if(candidate->id==plot->name()){row=candidate;break;}
-        if(!row){append();row=m_rows.last();row->id=plot->name();row->setObjectName(QStringLiteral("formula_row_")+row->id);}
-        if(auto *curve=dynamic_cast<Analitza::PlaneCurve *>(plot)){
-            const QSignalBlocker blockRange(row->range),blockFrom(row->from),blockTo(row->to);
-            row->range->setChecked(curve->hasIntervals());row->bounds->setVisible(curve->hasIntervals());
-            if(curve->hasIntervals()&&!curve->parameters().isEmpty()){
-                const auto limits=curve->interval(curve->parameters().first());
-                row->from->setText(QString::number(limits.first,'g',16));row->to->setText(QString::number(limits.second,'g',16));
-            }
-        }
-        const QString source=plot->expression().toString();
-        if(row->source!=source){row->source=source;row->formula->setExpression(source);if(row->stack->currentIndex()==1)row->text->setText(source);}
-        row->color=plot->color();row->paintColor();row->visible->setChecked(plot->isVisible());
-    }
-    // Keep the unused input at the bottom, including after console/advanced additions.
-    for(auto *row:QList<FormulaRow *>(m_rows))if(row->id.isEmpty()&&row->source.isEmpty()){m_layout->removeWidget(row);m_layout->insertWidget(m_layout->count()-1,row);m_rows.removeOne(row);m_rows.append(row);return;}
-    append();
+    m_rowsLayout->insertWidget(m_rowsLayout->count() - 1, row);
 }
-void FormulaList::update(FormulaRow *row){
-    if(m_changing)return;
-    QScopedValueRollback<bool> guard(m_changing,true);
-    if(row==m_rows.last()&&!row->source.trimmed().isEmpty())append();
-    row->error->hide();
-    const auto index=m_model->indexForName(row->id);
-    if(row->source.trimmed().isEmpty()){
-        if(row->id.isEmpty())return;
-        if(index.isValid())m_model->removeRow(index.row());row->id.clear();
-        for(auto *other:QList<FormulaRow *>(m_rows))if(other!=row&&other->id.isEmpty()&&other->source.isEmpty()){
-            m_rows.removeOne(other);m_layout->removeWidget(other);other->deleteLater();
-        }
-        m_rows.removeOne(row);m_rows.append(row);m_layout->removeWidget(row);m_layout->insertWidget(m_layout->count()-1,row);
+
+void FormulaList::syncRowsFromModel()
+{
+    if (m_updatingModel) {
         return;
     }
-    if(row->stack->currentIndex()==0&&!row->formula->isValid())return;
-    auto fail=[row](const QString &message){row->error->setText(message);row->error->show();};
-    auto request=Analitza::PlotsFactory::self()->requestPlot(Analitza::Expression(row->source),Analitza::Dim2D,m_variables);
-    if(!request.canDraw()){fail(request.errors().join(QStringLiteral("\n")));return;}
-    const QString id=index.isValid()?row->id:m_model->freeId();
-    std::unique_ptr<Analitza::PlaneCurve> curve(static_cast<Analitza::PlaneCurve *>(request.create(row->color,id)));
-    if(row->range->isChecked()){
-        auto bound=[this](const QString &source,bool &ok){Analitza::Analyzer analyzer(m_variables);analyzer.setExpression(Analitza::Expression(source));const auto result=analyzer.calculate();ok=result.isCorrect()&&result.isReal();return ok?result.toReal().value():0.;};
-        bool a=false,b=false;double from=bound(row->from->text(),a),to=bound(row->to->text(),b);
-        if(!a||!b||!std::isfinite(from)||!std::isfinite(to)||from>=to){fail(i18n("Enter valid bounds: From must be less than To."));return;}
-        for(const auto &parameter:curve->parameters())if(!curve->setInterval(parameter,from,to)){fail(i18n("Cannot apply this range."));return;}
+    QScopedValueRollback<bool> guard(m_updatingModel, true);
+    for (auto *row : QList<FormulaRow *>(m_rows)) {
+        if (!row->plotName.isEmpty() && !m_plotModel->indexForName(row->plotName).isValid()) {
+            m_rows.removeOne(row);
+            m_rowsLayout->removeWidget(row);
+            row->deleteLater();
+        }
     }
-    curve->setVisible(row->visible->isChecked());
-    row->id=id;
-    if(index.isValid())m_model->updatePlot(index.row(),curve.release());else m_model->addPlot(curve.release());
+    for (int i = 0; i < m_plotModel->rowCount(); ++i) {
+        auto *plot = m_plotModel->index(i).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>();
+        FormulaRow *row = nullptr;
+        for (auto *candidate : m_rows) {
+            if (candidate->plotName == plot->name()) {
+                row = candidate;
+                break;
+            }
+        }
+        if (!row) {
+            appendEmptyRow();
+            row = m_rows.last();
+            row->plotName = plot->name();
+            row->setObjectName(QStringLiteral("formula_row_") + row->plotName);
+        }
+        if (auto *curve = dynamic_cast<Analitza::PlaneCurve *>(plot)) {
+            const QSignalBlocker blockRange(row->rangeAction), blockFrom(row->fromInput), blockTo(row->toInput);
+            row->rangeAction->setChecked(curve->hasIntervals());
+            row->rangeInputs->setVisible(curve->hasIntervals());
+            if (curve->hasIntervals() && !curve->parameters().isEmpty()) {
+                const auto interval = curve->interval(curve->parameters().first());
+                row->fromInput->setText(QString::number(interval.first, 'g', 16));
+                row->toInput->setText(QString::number(interval.second, 'g', 16));
+            }
+        }
+        const QString expressionText = plot->expression().toString();
+        if (row->expressionText != expressionText) {
+            row->expressionText = expressionText;
+            row->formulaEditor->setExpression(expressionText);
+            if (row->inputModes->currentIndex() == 1) {
+                row->textEditor->setText(expressionText);
+            }
+        }
+        row->color = plot->color();
+        row->updateColorButton();
+        row->visibilityAction->setChecked(plot->isVisible());
+    }
+    // Keep the unused input at the bottom, including after console/advanced additions.
+    for (auto *row : QList<FormulaRow *>(m_rows)) {
+        if (row->plotName.isEmpty() && row->expressionText.isEmpty()) {
+            m_rowsLayout->removeWidget(row);
+            m_rowsLayout->insertWidget(m_rowsLayout->count() - 1, row);
+            m_rows.removeOne(row);
+            m_rows.append(row);
+            return;
+        }
+    }
+    appendEmptyRow();
 }
-void FormulaList::remove(FormulaRow *row){
-    QScopedValueRollback<bool> guard(m_changing,true);
-    const auto index=m_model->indexForName(row->id);if(index.isValid())m_model->removeRow(index.row());
-    m_rows.removeOne(row);m_layout->removeWidget(row);row->deleteLater();
-    if(m_active==row){row->formula->blurEditor();m_active=nullptr;}
-}
-void FormulaList::refresh(){for(auto *row:QList<FormulaRow *>(m_rows))if(!row->source.isEmpty())update(row);}
 
-bool FormulaList::eventFilter(QObject *watched,QEvent *event){
-    if(event->type()==QEvent::FocusIn)for(auto *row:m_rows)if(row->text==watched)activate(row);
-    if(event->type()==QEvent::KeyPress){
-        auto *key=static_cast<QKeyEvent *>(event);
-        if(key->modifiers()==Qt::NoModifier&&(key->key()==Qt::Key_Up||key->key()==Qt::Key_Down))
-            for(auto *row:m_rows)if(row->text==watched){navigate(row,key->key()==Qt::Key_Down?1:-1);return true;}
+void FormulaList::updatePlotForRow(FormulaRow *row)
+{
+    if (m_updatingModel) {
+        return;
     }
-    return QWidget::eventFilter(watched,event);
+    QScopedValueRollback<bool> guard(m_updatingModel, true);
+    if (row == m_rows.last() && !row->expressionText.trimmed().isEmpty()) {
+        appendEmptyRow();
+    }
+    row->errorLabel->hide();
+    const auto index = m_plotModel->indexForName(row->plotName);
+    if (row->expressionText.trimmed().isEmpty()) {
+        if (row->plotName.isEmpty()) {
+            return;
+        }
+        if (index.isValid()) {
+            m_plotModel->removeRow(index.row());
+        }
+        row->plotName.clear();
+        for (auto *other : QList<FormulaRow *>(m_rows)) {
+            if (other != row && other->plotName.isEmpty() && other->expressionText.isEmpty()) {
+                m_rows.removeOne(other);
+                m_rowsLayout->removeWidget(other);
+                other->deleteLater();
+            }
+        }
+        m_rows.removeOne(row);
+        m_rows.append(row);
+        m_rowsLayout->removeWidget(row);
+        m_rowsLayout->insertWidget(m_rowsLayout->count() - 1, row);
+        return;
+    }
+    if (row->inputModes->currentIndex() == 0 && !row->formulaEditor->isValid()) {
+        return;
+    }
+    auto fail = [row](const QString &message) {
+        row->errorLabel->setText(message);
+        row->errorLabel->show();
+    };
+    auto request = Analitza::PlotsFactory::self()->requestPlot(
+        Analitza::Expression(row->expressionText), Analitza::Dim2D, m_variables);
+    if (!request.canDraw()) {
+        fail(request.errors().join(QStringLiteral("\n")));
+        return;
+    }
+    const QString plotName = index.isValid() ? row->plotName : m_plotModel->freeId();
+    std::unique_ptr<Analitza::PlaneCurve> curve(
+        static_cast<Analitza::PlaneCurve *>(request.create(row->color, plotName)));
+    if (row->rangeAction->isChecked()) {
+        auto evaluateBound = [this](const QString &expressionText, bool &ok) {
+            Analitza::Analyzer analyzer(m_variables);
+            analyzer.setExpression(Analitza::Expression(expressionText));
+            const auto result = analyzer.calculate();
+            ok = result.isCorrect() && result.isReal();
+            return ok ? result.toReal().value() : 0.;
+        };
+        bool lowerBoundValid = false;
+        bool upperBoundValid = false;
+        const double lowerBound = evaluateBound(row->fromInput->text(), lowerBoundValid);
+        const double upperBound = evaluateBound(row->toInput->text(), upperBoundValid);
+        if (!lowerBoundValid || !upperBoundValid || !std::isfinite(lowerBound) || !std::isfinite(upperBound)
+            || lowerBound >= upperBound) {
+            fail(i18n("Enter valid bounds: From must be less than To."));
+            return;
+        }
+        for (const auto &parameter : curve->parameters()) {
+            if (!curve->setInterval(parameter, lowerBound, upperBound)) {
+                fail(i18n("Cannot apply this range."));
+                return;
+            }
+        }
+    }
+    curve->setVisible(row->visibilityAction->isChecked());
+    row->plotName = plotName;
+    if (index.isValid()) {
+        m_plotModel->updatePlot(index.row(), curve.release());
+    } else {
+        m_plotModel->addPlot(curve.release());
+    }
 }
-void FormulaList::navigate(FormulaRow *row,int direction){
-    const int current=m_rows.indexOf(row);
-    if(current<0 || (direction!=1&&direction!=-1&&direction!=0))return;
-    const int next=current+direction;
-    if(next<0)return;
-    if(next==m_rows.size())append();
-    auto *target=m_rows[next];activate(target);
-    if(target->stack->currentIndex()==0)target->formula->focusEditor();else target->text->setFocus();
-    auto *scroll=findChild<QScrollArea *>();
-    if(scroll)QTimer::singleShot(0,target,[scroll,target]{scroll->ensureWidgetVisible(target,0,8);});
+
+void FormulaList::removeRow(FormulaRow *row)
+{
+    QScopedValueRollback<bool> guard(m_updatingModel, true);
+    const auto index = m_plotModel->indexForName(row->plotName);
+    if (index.isValid()) {
+        m_plotModel->removeRow(index.row());
+    }
+    m_rows.removeOne(row);
+    m_rowsLayout->removeWidget(row);
+    row->deleteLater();
+    if (m_activeRow == row) {
+        row->formulaEditor->blurEditor();
+        m_activeRow = nullptr;
+    }
 }
-void FormulaList::activate(FormulaRow *row){
-    if(m_active&&m_active!=row)m_active->formula->blurEditor();
-    m_active=row;
-    row->formula->markActive();
+
+void FormulaList::refresh()
+{
+    for (auto *row : QList<FormulaRow *>(m_rows)) {
+        if (!row->expressionText.isEmpty()) {
+            updatePlotForRow(row);
+        }
+    }
 }
-void FormulaList::insert(const QString &value,bool function){
-    if(m_rows.isEmpty())append();
-    if(!m_active&&!m_rows.isEmpty())activate(m_rows.first());
-    if(!m_active)return;
-    if(m_active->stack->currentIndex()==0){if(function)m_active->formula->insertFunction(value);else m_active->formula->insertLatex(value);}
-    else {
-        QString source=value;
-        if(function)source+=QStringLiteral("()");
-        else if(value.contains(QStringLiteral("frac")))source=QStringLiteral("()/()");
-        else if(value.contains(QStringLiteral("sqrt")))source=QStringLiteral("sqrt()");
-        else if(value.contains(QStringLiteral("sin")))source=QStringLiteral("sin()");
-        else if(value.contains(QStringLiteral("cos")))source=QStringLiteral("cos()");
-        else if(value.contains(QStringLiteral("pi")))source=QStringLiteral("pi");
-        else source=QStringLiteral("^()");
-        m_active->text->setFocus();m_active->text->insertPlainText(source);
+
+bool FormulaList::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::FocusIn) {
+        for (auto *row : m_rows) {
+            if (row->textEditor == watched) {
+                setActiveRow(row);
+            }
+        }
+    }
+    if (event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
+            for (auto *row : m_rows) {
+                if (row->textEditor == watched) {
+                    focusAdjacentRow(row, key->key() == Qt::Key_Down ? 1 : -1);
+                    return true;
+                }
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void FormulaList::focusAdjacentRow(FormulaRow *row, int direction)
+{
+    const int current = m_rows.indexOf(row);
+    if (current < 0 || (direction != 1 && direction != -1 && direction != 0)) {
+        return;
+    }
+    const int next = current + direction;
+    if (next < 0) {
+        return;
+    }
+    if (next == m_rows.size()) {
+        appendEmptyRow();
+    }
+    auto *target = m_rows[next];
+    setActiveRow(target);
+    if (target->inputModes->currentIndex() == 0) {
+        target->formulaEditor->focusEditor();
+    } else {
+        target->textEditor->setFocus();
+    }
+    auto *scroll = findChild<QScrollArea *>();
+    if (scroll) {
+        QTimer::singleShot(0, target, [scroll, target] {
+            scroll->ensureWidgetVisible(target, 0, 8);
+        });
+    }
+}
+
+void FormulaList::setActiveRow(FormulaRow *row)
+{
+    if (m_activeRow && m_activeRow != row) {
+        m_activeRow->formulaEditor->blurEditor();
+    }
+    m_activeRow = row;
+    row->formulaEditor->markActive();
+}
+
+void FormulaList::insertIntoActiveRow(const QString &value, bool function)
+{
+    if (m_rows.isEmpty()) {
+        appendEmptyRow();
+    }
+    if (!m_activeRow && !m_rows.isEmpty()) {
+        setActiveRow(m_rows.first());
+    }
+    if (!m_activeRow) {
+        return;
+    }
+    if (m_activeRow->inputModes->currentIndex() == 0) {
+        if (function) {
+            m_activeRow->formulaEditor->insertFunction(value);
+        } else {
+            m_activeRow->formulaEditor->insertLatex(value);
+        }
+    } else {
+        QString expressionText = value;
+        if (function) {
+            expressionText += QStringLiteral("()");
+        } else if (value.contains(QStringLiteral("frac"))) {
+            expressionText = QStringLiteral("()/()");
+        } else if (value.contains(QStringLiteral("sqrt"))) {
+            expressionText = QStringLiteral("sqrt()");
+        } else if (value.contains(QStringLiteral("sin"))) {
+            expressionText = QStringLiteral("sin()");
+        } else if (value.contains(QStringLiteral("cos"))) {
+            expressionText = QStringLiteral("cos()");
+        } else if (value.contains(QStringLiteral("pi"))) {
+            expressionText = QStringLiteral("pi");
+        } else {
+            expressionText = QStringLiteral("^()");
+        }
+        m_activeRow->textEditor->setFocus();
+        m_activeRow->textEditor->insertPlainText(expressionText);
     }
 }

@@ -1,0 +1,4 @@
+# Vendored libraries keep their upstream formatting and minified distribution files.
+sources/eigen-3.4.0/**
+sources/kalgebra/src/formula-assets/mathlive.min.js
+sources/kalgebra/src/formula-assets/mathlive-ssr.min.mjs

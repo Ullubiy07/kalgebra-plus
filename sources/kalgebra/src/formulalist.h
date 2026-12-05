@@ -1,30 +1,35 @@
 #pragma once
-#include <QWidget>
+#include <QList>
 #include <QPointer>
 #include <QSharedPointer>
-#include <QList>
-namespace Analitza { class PlotsModel; class Variables; }
+#include <QWidget>
+namespace Analitza {
+class PlotsModel;
+class Variables;
+}
 class QVBoxLayout;
 class FormulaRow;
 class FormulaList : public QWidget {
     Q_OBJECT
 public:
-    FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent=nullptr);
+    FormulaList(
+        Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent = nullptr);
     void refresh();
+
 private:
     friend class FormulaRow;
-    void append();
-    void navigate(FormulaRow *row, int direction);
-    void activate(FormulaRow *row);
-    void insert(const QString &value, bool function);
+    void appendEmptyRow();
+    void focusAdjacentRow(FormulaRow *row, int direction);
+    void setActiveRow(FormulaRow *row);
+    void insertIntoActiveRow(const QString &value, bool function);
     bool eventFilter(QObject *watched, QEvent *event) override;
-    void sync();
-    void update(FormulaRow *row);
-    void remove(FormulaRow *row);
-    Analitza::PlotsModel *m_model;
+    void syncRowsFromModel();
+    void updatePlotForRow(FormulaRow *row);
+    void removeRow(FormulaRow *row);
+    Analitza::PlotsModel *m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
-    QVBoxLayout *m_layout;
+    QVBoxLayout *m_rowsLayout;
     QList<FormulaRow *> m_rows;
-    QPointer<FormulaRow> m_active;
-    bool m_changing=false;
+    QPointer<FormulaRow> m_activeRow;
+    bool m_updatingModel = false;
 };

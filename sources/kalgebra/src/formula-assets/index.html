@@ -1,58 +1,37 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-:root{color-scheme:__SCHEME__;--bg:__BG__;--fg:__FG__;--accent:__ACCENT__}
-*{box-sizing:border-box}body{margin:0;padding:7px;background:var(--bg);color:var(--fg);font:13px sans-serif}
-.tools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:7px}select{max-width:110px;background:var(--bg);color:var(--fg);border:1px solid #8886;border-radius:4px}button{background:transparent;color:var(--fg);border:1px solid #8886;border-radius:4px;padding:3px 7px;cursor:pointer}button:hover{border-color:var(--accent)}
-math-field{display:block;width:100%;min-height:59px;font-size:23px;background:var(--bg);color:var(--fg);border:1px solid #8888;border-radius:5px;--caret-color:var(--accent);--selection-background-color:#4488bb66}
-math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle){display:none}
-.examples{margin-top:7px;display:flex;gap:4px;align-items:center;font-size:11px;opacity:.85}
-.compact .tools{display:none}.compact{padding:3px;overflow:hidden}.compact math-field{min-height:44px;border:0;background:transparent}
-</style>
-<script src="mathlive.min.js"></script><script src="adapter.js"></script><script src="qrc:///qtwebchannel/qwebchannel.js"></script>
-</head><body class="__COMPACT__">
-<div class="tools"><select id="functions" aria-label="Insert function"><option value="">Functions…</option></select><button data-insert="\frac{#?}{#?}" title="Fraction">a/b</button><button data-insert="{#0}^{#?}" title="Power">x²</button><button data-insert="\sqrt{#0}" title="Square root">√</button><button data-insert="\sin\left(#0\right)">sin</button><button data-insert="\cos\left(#0\right)">cos</button><button data-insert="\pi">π</button></div>
-<math-field id="formula" aria-label="Function expression" math-virtual-keyboard-policy="manual" read-only></math-field>
-<script>
-'use strict';
-const api=window.MathLive;
-api.MathfieldElement.fontsDirectory='./fonts';
-api.MathfieldElement.soundsDirectory=null;
-api.MathfieldElement.restoreFocusWhenDocumentFocused=false;
-const field=document.getElementById('formula');
-let bridge=null;
-function send(){
-  if(!bridge)return;
-  bridge.contentChanged(field.value.trim().length>0);
-  try{const expression=KAlgebraFormula.fromLatex(field.value,api.convertLatexToAsciiMath);bridge.inputChanged(expression,'');}
-  catch(error){bridge.inputChanged('',String(error.message));}
-}
-function setExpression(source){
-  try{
-    const expression=KAlgebraFormula.parseAscii(source);
-    field.setValue(KAlgebraFormula.toLatex(expression),{silenceNotifications:true});
-    field.readOnly=false;
-    send();
-  }catch(error){bridge.unsupportedSource(String(error.message));}
-}
-field.addEventListener('input',send);
-field.addEventListener('focusin',()=>{if(bridge)bridge.focused();});
-function resizeEditor(){if(bridge)bridge.resized(Math.ceil(field.getBoundingClientRect().height+6));}
-new ResizeObserver(resizeEditor).observe(field);
-field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();send();if(bridge)bridge.submit();}});
-field.addEventListener('keydown',event=>{
- if(document.body.classList.contains('compact') && bridge && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key==='ArrowDown'||event.key==='ArrowUp')){
-  event.preventDefault();event.stopImmediatePropagation();bridge.navigate(event.key==='ArrowDown'?1:-1);
- }
-},true);
-const functionSelect=document.getElementById('functions');
-for(const name of KAlgebraFormula.functionNames){const option=document.createElement('option');option.value=name;option.textContent=name;functionSelect.appendChild(option);}
-functionSelect.onchange=()=>{
- const name=functionSelect.value;if(!name)return;
- const special={floor:'\\lfloor#0\\rfloor',ceiling:'\\lceil#0\\rceil',factorial:'{#0}!',sqrt:'\\sqrt{#0}',abs:'\\left|#0\\right|'};
- const latex=special[name]||'\\operatorname{'+name+'}\\left(#0'+(['min','max','gcd','lcm'].includes(name)?',#?':'')+'\\right)';
- field.focus();field.executeCommand(['insert',latex]);functionSelect.value='';send();
-};
-document.querySelectorAll('[data-insert]').forEach(button=>button.onclick=()=>{field.focus();field.executeCommand(['insert',button.dataset.insert]);send();});
-new QWebChannel(qt.webChannelTransport,channel=>{bridge=channel.objects.editorBridge;bridge.sourceChanged.connect(setExpression);bridge.ready();resizeEditor();});
-</script></body></html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      color-scheme: __SCHEME__;
+      --bg: __BG__;
+      --fg: __FG__;
+      --accent: __ACCENT__;
+    }
+  </style>
+  <link rel="stylesheet" href="editor.css">
+  <script src="mathlive.min.js"></script>
+  <script src="adapter.js"></script>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="__COMPACT__">
+  <div class="tools">
+    <select id="functions" aria-label="Insert function">
+      <option value="">Functions…</option>
+    </select>
+    <button data-insert="\frac{#?}{#?}" title="Fraction">a/b</button>
+    <button data-insert="{#0}^{#?}" title="Power">x²</button>
+    <button data-insert="\sqrt{#0}" title="Square root">√</button>
+    <button data-insert="\sin\left(#0\right)">sin</button>
+    <button data-insert="\cos\left(#0\right)">cos</button>
+    <button data-insert="\pi">π</button>
+  </div>
+  <math-field id="formula"
+              aria-label="Function expression"
+              math-virtual-keyboard-policy="manual"
+              read-only></math-field>
+  <script src="editor.js"></script>
+</body>
+</html>
