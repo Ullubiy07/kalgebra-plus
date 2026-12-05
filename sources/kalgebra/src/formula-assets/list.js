@@ -203,7 +203,13 @@ function makeRow(state) {
   circle.setAttribute('aria-label', 'Show/hide graph');
   circle.title = 'Show/hide graph; right-click for options';
   controls.append(circle);
-  element.append(content, controls);
+  const remove = document.createElement('button');
+  remove.className = 'remove';
+  remove.textContent = '×';
+  remove.title = 'Remove expression';
+  remove.setAttribute('aria-label', 'Remove expression');
+  remove.addEventListener('click', () => bridge.remove(state.id));
+  element.append(remove, content, controls);
   const row = {
     id: state.id,
     state,
@@ -216,6 +222,7 @@ function makeRow(state) {
     to,
     controls,
     circle,
+    remove,
     error,
     inputError: '',
     version: -1
@@ -356,6 +363,7 @@ function sync(states, controlsOnLeft) {
     row.circle.classList.toggle('off', !state.visible);
     row.circle.setAttribute('aria-pressed', String(state.visible));
     row.circle.hidden = !hasContent(row) || !!state.parameter;
+    row.remove.disabled = states.length <= 1;
     syncParameterControls(row);
     showError(row);
   });

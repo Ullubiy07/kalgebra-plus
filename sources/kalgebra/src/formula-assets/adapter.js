@@ -99,6 +99,7 @@ function parseAscii(source, latex = false, dimension = 2) {
   const tokenPattern =
       /\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|log2\b|[A-Za-z]+|[(),!+\-*/^|]/gy;
   let position = 0;
+  let previousWasNumber = false;
   while (position < source.length) {
     tokenPattern.lastIndex = position;
     const match = tokenPattern.exec(source);
@@ -108,6 +109,10 @@ function parseAscii(source, latex = false, dimension = 2) {
     if (/^\s+$/.test(match[0]))
       continue;
     const token = match[0];
+    const isNumber = /^(?:\d|\.)/.test(token);
+    if (isNumber && previousWasNumber)
+      throw new Error('Separate numbers with an operator.');
+    previousWasNumber = isNumber;
     if (token.length > 1 && token.length <= 3 && /^[A-Za-z]+$/.test(token) &&
         !supportedVariables.has(token) && !supportedFunctions.has(token) &&
         !functionAliases[token] && [...token].every(letter => supportedVariables.has(letter))) {
@@ -136,9 +141,13 @@ function parseAscii(source, latex = false, dimension = 2) {
     } else if (token === '|') {
       left = formatFunctionCall('abs', [expression()], latex);
       expectToken('|');
-    } else if (token && /^(?:\d|\.)/.test(token))
-      left =
-          latex ? token.replace(/^(.+)[eE]([+-]?\d+)$/, '\\left($1\\cdot 10^{$2}\\right)') : token;
+    } else if (token && /^(?:\d|\.)/.test(token)) {
+      // Analitza requires digits on both sides of the decimal separator.
+      const literal = token.replace(/^\./, '0.').replace(/\.(?=[eE]|$)/, '.0');
+      if (!Number.isFinite(Number(literal)))
+        throw new Error('Enter a finite number.');
+      left = latex ? literal.replace(/^(.+)[eE]([+-]?\d+)$/, '\\left($1\\cdot 10^{$2}\\right)') : literal;
+    }
     else if (supportedFunctions.has(token)) {
       if (peek() !== '(')
         throw new Error('Put the argument of ' + token + ' in brackets.');

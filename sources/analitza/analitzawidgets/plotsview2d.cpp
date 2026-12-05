@@ -55,7 +55,7 @@ PlotsView2D::PlotsView2D(QWidget *parent)
     this->setMinimumSize(128, 128);
     
     //BEGIN setup plotter2d grid
-    defViewport = QRectF(QPointF(-3.75, 3.75), QSizeF(7.5, -7.5));
+    defViewport = QRectF(QPointF(-8.75, 8.75), QSizeF(17.5, -17.5));
     resetViewport();
     
     //colors

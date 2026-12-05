@@ -119,3 +119,36 @@ for (const dimension of [2, 3]) {
 assert.throws(() => parseAscii('a='));
 assert.throws(() => parseAscii('a=b=1'));
 console.log('PASS: parameter definitions and implicit products like ax+b survive visual round trips');
+
+for (const [source, canonical] of [
+  ['1.x', '(1.0*x)'], ['.5x', '(0.5*x)'], ['1.', '1.0']
+]) {
+  assert.equal(parseAscii(source), canonical, source);
+  assert.equal(fromLatex(source, convertLatexToAsciiMath), canonical, source + ' from MathLive');
+  assert.equal(fromLatex(toLatex(source), convertLatexToAsciiMath), canonical, source + ' round trip');
+}
+assert.equal(parseAscii('1.e2*x'), '(1.0e2*x)');
+assert.equal(evaluate(fromLatex(toLatex('1.e2*x'), convertLatexToAsciiMath), 0.5), 50);
+for (const source of ['.', '1..2', '1.2.3', '2 3', '1e999', 'x+', 'sin()', 'sqrt()', 'sin(,)', 'a=()'])
+  assert.throws(() => parseAscii(source), source);
+// Exercise incomplete prefixes that occur while typing, including punctuation
+// mutations. A rejected edit must throw an ordinary error, never produce NaN.
+let seed = 907;
+const alphabet = '0123x.+-*/^()';
+for (let i = 0; i < 3000; ++i) {
+  let source = '';
+  for (let j = 0; j < 12; ++j) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    source += alphabet[seed % alphabet.length];
+  }
+  let canonical;
+  try {
+    canonical = parseAscii(source);
+  } catch (error) {
+    assert.ok(error instanceof Error && !(error instanceof RangeError), source);
+    continue;
+  }
+  assert.ok(!canonical.includes('undefined') && !canonical.includes('NaN'), source);
+  assert.doesNotThrow(() => toLatex(canonical), source);
+}
+console.log('PASS: decimal normalization, malformed number rejection and 3000 deterministic input mutations');

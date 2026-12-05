@@ -472,6 +472,13 @@ void FormulaList::removeEmpty(const QString &id)
     }
 }
 
+void FormulaList::remove(const QString &id)
+{
+    if (auto *row = findRow(id)) {
+        removeRow(row);
+    }
+}
+
 void FormulaList::toggle(const QString &id)
 {
     auto *row = findRow(id);
@@ -624,13 +631,18 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         }
         Analitza::Analyzer analyzer(m_variables);
         const Analitza::Expression expression(definition.captured(2));
-        if (expression.isDeclaration() || expression.isEquation()) {
+        if (!expression.isCorrect() || !expression.tree() || expression.isDeclaration() || expression.isEquation()) {
             row->plotError = i18n("Enter a numeric parameter value.");
             return;
         }
         analyzer.setExpression(expression);
+        if (!analyzer.isCorrect()) {
+            row->plotError = analyzer.errors().join(QStringLiteral("\n"));
+            return;
+        }
         const auto result = analyzer.calculate();
-        if (!result.isCorrect() || !result.isReal() || !std::isfinite(result.toReal().value())) {
+        if (!result.isCorrect() || !result.isReal() || result.toReal().isComplex()
+            || !std::isfinite(result.toReal().value())) {
             row->plotError = i18n("Enter a finite, real parameter value.");
             return;
         }
@@ -696,9 +708,14 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         }
     }
     auto *factory = Analitza::PlotsFactory::self();
-    auto request = factory->requestPlot(Analitza::Expression(plotSource), dimension, m_variables);
+    const Analitza::Expression expression(plotSource);
+    if (!expression.isCorrect() || !expression.tree()) {
+        fail(i18n("Complete or correct the expression."));
+        return;
+    }
+    auto request = factory->requestPlot(expression, dimension, m_variables);
     if (m_dimension == Dimension::TwoD && !request.canDraw() && request.expression().isCorrect()
-        && request.expression().bvarList().isEmpty()) {
+        && request.expression().tree() && request.expression().bvarList().isEmpty()) {
         // A constant still describes y=f(x); keep an explicit parameter so the
         // plot factory does not treat it as a standalone calculator result.
         request = factory->requestPlot(
@@ -712,10 +729,19 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
     std::unique_ptr<Analitza::FunctionGraph> curve(request.create(row->color, plotName));
     if (row->rangeEnabled) {
         auto evaluateBound = [this](const QString &expressionText, bool &ok) {
+            ok = false;
+            const Analitza::Expression expression(expressionText);
+            if (!expression.isCorrect() || !expression.tree() || expression.isDeclaration()
+                || expression.isEquation()) {
+                return 0.;
+            }
             Analitza::Analyzer analyzer(m_variables);
-            analyzer.setExpression(Analitza::Expression(expressionText));
+            analyzer.setExpression(expression);
+            if (!analyzer.isCorrect()) {
+                return 0.;
+            }
             const auto result = analyzer.calculate();
-            ok = result.isCorrect() && result.isReal();
+            ok = result.isCorrect() && result.isReal() && !result.toReal().isComplex();
             return ok ? result.toReal().value() : 0.;
         };
         bool lowerBoundValid = false;

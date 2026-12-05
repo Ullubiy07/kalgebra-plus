@@ -33,6 +33,7 @@ public:
     void activate(const QString &id);
     void navigate(const QString &id, int direction);
     void removeEmpty(const QString &id);
+    void remove(const QString &id);
     void toggle(const QString &id);
     void options(const QString &id, int x, int y);
     void limits(const QString &id, const QString &from, const QString &to);
@@ -99,6 +100,10 @@ public:
     Q_INVOKABLE void removeEmpty(const QString &id)
     {
         m_owner->removeEmpty(id);
+    }
+    Q_INVOKABLE void remove(const QString &id)
+    {
+        m_owner->remove(id);
     }
     Q_INVOKABLE void toggle(const QString &id)
     {

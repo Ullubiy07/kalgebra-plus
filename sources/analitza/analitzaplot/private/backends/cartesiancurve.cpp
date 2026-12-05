@@ -23,6 +23,7 @@
 
 #include <QRectF>
 #include <QLineF>
+#include <algorithm>
 #include "analitza/value.h"
 #include "analitza/variable.h"
 
@@ -211,40 +212,87 @@ void FunctionCartesian::calculateValues(double l_lim, double r_lim)
 
     const double step = (r_lim - l_lim) / m_resolution;
     int segmentStart = 0;
-    for (double x = l_lim; x < r_lim - step; x += step) {
+    auto sample = [this](double x, QPointF &point, bool &discrete) {
         arg()->setValue(x);
         const Analitza::Expression result = analyzer->calculateLambda();
         if (!result.isCorrect() || !result.isReal()) {
-            segmentStart = points.size();
-            continue;
+            return false;
         }
         const Analitza::Cn y = result.toReal();
         if (y.isComplex() || !std::isfinite(y.value())) {
-            segmentStart = points.size();
-            continue;
+            return false;
         }
-
-        const QPointF point(x, y.value());
-        // Start each continuous piece independently: addPoint may replace its last
-        // point, so it must not compare points on opposite sides of a domain gap.
+        point = QPointF(x, y.value());
+        discrete = y.format() != Analitza::Cn::Real;
+        return true;
+    };
+    auto appendSample = [&](const QPointF &point, bool discrete) {
+        // Never simplify across an undefined interval.
         if (points.size() - segmentStart < 2) {
             if (points.size() == segmentStart && !points.isEmpty()) {
                 jumps.append(points.size());
             }
             points.append(point);
-            continue;
+            return;
         }
         if (!addPoint(point)) {
-            continue;
+            return;
         }
-
         const double previousY = points[points.size() - 2].y();
-        if (y.format() != Analitza::Cn::Real && previousY != y.value()) {
+        if (discrete && previousY != point.y()) {
             jumps.append(points.size() - 1);
         } else if (points.size() - segmentStart > 3
-            && traverse(points[points.size() - 3].y(), previousY, y.value())) {
+            && traverse(points[points.size() - 3].y(), previousY, point.y())) {
             optimizeJump();
             jumps.append(points.size() - 1);
+        }
+    };
+    auto boundarySamples = [&](double invalidX, double validX) {
+        QVector<QPointF> refined;
+        // Refine only where validity changes. A uniform step misses the steep
+        // end of ln(x), log(x), shifted logarithms and similar domain boundaries.
+        // The cap and adjacent-double check bound the work and stop at precision.
+        for (int depth = 0; depth < 96; ++depth) {
+            const double middle = invalidX + (validX - invalidX) / 2;
+            if (middle == invalidX || middle == validX) {
+                break;
+            }
+            QPointF point;
+            bool discrete = false;
+            if (sample(middle, point, discrete)) {
+                validX = middle;
+                refined.append(point);
+            } else {
+                invalidX = middle;
+            }
+        }
+        return refined;
+    };
+    bool havePrevious = false;
+    bool previousValid = false;
+    double previousX = l_lim;
+    for (double x = l_lim; x < r_lim - step; x += step) {
+        QPointF point;
+        bool discrete = false;
+        const bool valid = sample(x, point, discrete);
+        if (havePrevious && valid != previousValid) {
+            auto refined = valid ? boundarySamples(previousX, x) : boundarySamples(x, previousX);
+            if (valid) {
+                // Samples approach the boundary from the right, but geometry
+                // must still be emitted in increasing parameter order.
+                std::reverse(refined.begin(), refined.end());
+            }
+            for (const auto &boundaryPoint : refined) {
+                appendSample(boundaryPoint, false);
+            }
+        }
+        havePrevious = true;
+        previousValid = valid;
+        previousX = x;
+        if (valid) {
+            appendSample(point, discrete);
+        } else {
+            segmentStart = points.size();
         }
     }
 }

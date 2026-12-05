@@ -151,13 +151,13 @@ int main(int argc, char **argv)
         return 1;
     };
     const QRectF initialViewport = view.definedViewport();
-    if (initialViewport != QRectF(-3.75, 3.75, 7.5, -7.5)) {
-        return fail("the initial view must use the closer 7.5-unit span");
+    if (initialViewport != QRectF(-8.75, 8.75, 17.5, -17.5)) {
+        return fail("the initial view must use the 17.5-unit span");
     }
     view.setViewport(QRectF(-10, 10, 20, -20));
     view.resetViewport();
     if (view.definedViewport() != initialViewport) {
-        return fail("Reset View must restore the closer initial zoom");
+        return fail("Reset View must restore the initial zoom");
     }
     app.processEvents();
     const int paintsBefore = view.paintCount;
@@ -172,7 +172,7 @@ int main(int argc, char **argv)
         const QPointF delta(offset, offset * 0.5);
         sendMouse(QEvent::MouseMove, pressPosition + delta, Qt::NoButton, Qt::LeftButton);
         const QPointF expected(-delta.x() * panViewport.width() / view.QWidget::width(),
-                               -delta.y() * panViewport.height() / view.QWidget::height());
+            -delta.y() * panViewport.height() / view.QWidget::height());
         const QPointF actual = view.definedViewport().topLeft() - initialViewport.topLeft();
         if (QLineF(expected, actual).length() > 1e-10) {
             return fail("panning must retain fractional coordinates and return exactly to its anchor");
@@ -217,8 +217,8 @@ int main(int argc, char **argv)
         QColor color;
         bool vertical;
     };
-    const QColor minorColor(qRound(0.4 * majorColor.red() + 0.6 * 255),
-        qRound(0.4 * majorColor.green() + 0.6 * 255), qRound(0.4 * majorColor.blue() + 0.6 * 255));
+    const QColor minorColor(qRound(0.4 * majorColor.red() + 0.6 * 255), qRound(0.4 * majorColor.green() + 0.6 * 255),
+        qRound(0.4 * majorColor.blue() + 0.6 * 255));
     const QColor axisColor(100, 100, 255);
     const QVector<StrokeSample> samples {
         { QPointF(1, 0.37), majorColor, true },
@@ -246,8 +246,8 @@ int main(int argc, char **argv)
                     }
                 }
                 if (thickness != qRound(dpr)) {
-                    std::fprintf(stderr, "DPR %.2f, frame %d: stroke has %d physical pixels instead of %d\n",
-                        dpr, frame, thickness, qRound(dpr));
+                    std::fprintf(stderr, "DPR %.2f, frame %d: stroke has %d physical pixels instead of %d\n", dpr,
+                        frame, thickness, qRound(dpr));
                     return fail("grid and axis brightness must stay constant during fractional-pixel panning");
                 }
             }

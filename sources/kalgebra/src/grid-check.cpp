@@ -187,6 +187,36 @@ int main(int argc, char **argv)
         return 22;
     }
     puts("PASS: square roots exclude negative arguments, retain zero and break lines across domain gaps");
+    for (const auto &source : { QStringLiteral("x->ln(x)"), QStringLiteral("x->log(x)"), QStringLiteral("x->ln(x-1)"),
+             QStringLiteral("x->ln(1-x)") }) {
+        auto request = Analitza::PlotsFactory::self()->requestPlot(
+            Analitza::Expression(source), Analitza::Dim2D, QSharedPointer<Analitza::Variables>::create());
+        if (!request.canDraw()) {
+            return 32;
+        }
+        std::unique_ptr<Analitza::PlaneCurve> logarithm(
+            dynamic_cast<Analitza::PlaneCurve *>(request.create(Qt::red, source)));
+        logarithm->update(QRectF(-4, -20, 8, 40));
+        double lowest = 0;
+        for (const auto &point : logarithm->points()) {
+            lowest = qMin(lowest, point.y());
+            const double argument = source.contains(QStringLiteral("x-1")) ? point.x() - 1
+                : source.contains(QStringLiteral("1-x"))                   ? 1 - point.x()
+                                                                           : point.x();
+            const double expected = source == QStringLiteral("x->log(x)") ? std::log10(argument) : std::log(argument);
+            if (argument <= 0 || !std::isfinite(point.y()) || std::abs(point.y() - expected) > 1e-8) {
+                std::fprintf(stderr, "FAIL: logarithm crossed its domain or emitted an inaccurate point: %s\n",
+                    qPrintable(source));
+                return 33;
+            }
+        }
+        if (lowest > -20) {
+            std::fprintf(
+                stderr, "FAIL: %s stops at %g instead of reaching the viewport bottom\n", qPrintable(source), lowest);
+            return 34;
+        }
+    }
+    puts("PASS: ln, log and shifted/reflected logarithms reach the viewport bottom without crossing domain boundaries");
     auto *list = window.findChild<FormulaList *>(QStringLiteral("formula_list"));
     auto *model = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     auto fail = [](const char *message) {
@@ -366,6 +396,82 @@ int main(int argc, char **argv)
     }
     puts("PASS: one document preserves fields across reorders; Enter/Down/Backspace and stable empty-row height");
 
+    js(QStringLiteral("(() => {const r=%1;r.field.setValue('1.x',"
+                      "{silenceNotifications:true});send(r);})()")
+            .arg(ref(first)));
+    settle();
+    if (!curveAt(0)) {
+        return fail("typing 1.x must not remove the last valid graph or crash");
+    }
+    curveAt(0)->update(QRectF(-2, -2, 4, 4));
+    if (curveAt(0)->points().isEmpty()) {
+        return fail("1.x must be normalized to a valid y=x curve");
+    }
+    for (const auto &point : curveAt(0)->points()) {
+        if (std::abs(point.y() - point.x()) > 1e-8) {
+            return fail("1.x must mean 1.0 times x");
+        }
+    }
+    put(first, QStringLiteral("x^2"));
+    settle();
+    const QStringList malformed {
+        QStringLiteral("1.x"),
+        QStringLiteral("(1.*x)"),
+        QStringLiteral("."),
+        QStringLiteral("1..2"),
+        QStringLiteral("("),
+        QStringLiteral(")"),
+        QStringLiteral("()"),
+        QStringLiteral("x+"),
+        QStringLiteral("x^"),
+        QStringLiteral("x/"),
+        QStringLiteral("sin("),
+        QStringLiteral("sin()"),
+        QStringLiteral("sqrt()"),
+        QStringLiteral("min()"),
+        QStringLiteral("sin(,)"),
+        QStringLiteral("x,"),
+        QStringLiteral("x="),
+        QStringLiteral("y="),
+        QStringLiteral("x->"),
+        QStringLiteral("a="),
+        QStringLiteral("a=1."),
+        QStringLiteral("a=()"),
+        QStringLiteral("a=missing"),
+    };
+    const QString stableCurve = curveAt(0)->expression().toString();
+    for (const auto &source : malformed) {
+        // Exercise the native Text/bridge boundary too: it cannot trust the JS parser.
+        list->edit(first, source, QString(), true);
+        settle();
+        if (!curveAt(0) || curveAt(0)->expression().toString() != stableCurve
+            || js(ref(first) + QStringLiteral(".error.hidden")).toBool()) {
+            std::fprintf(stderr, "FAIL: malformed native input: %s\n", qPrintable(source));
+            return 30;
+        }
+    }
+    put(first, QStringLiteral("x^2"));
+    settle();
+    puts("PASS: trailing decimal input draws correctly; malformed native expressions show errors without crashing");
+    for (const auto &source : { QStringLiteral("1/(x-x)"), QStringLiteral("sqrt(-1)"), QStringLiteral("ln(-1)"),
+             QStringLiteral("log(0)"), QStringLiteral("arcsin(2)"), QStringLiteral("arccos(2)"),
+             QStringLiteral("arccosh(0)"), QStringLiteral("arctanh(1)"), QStringLiteral("factorial(-1)"),
+             QStringLiteral("gcd(0,0)"), QStringLiteral("lcm(0,0)") }) {
+        put(first, source);
+        settle();
+        if (auto *curve = curveAt(0)) {
+            curve->update(QRectF(-2, -2, 4, 4));
+            for (const auto &point : curve->points()) {
+                if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+                    return fail("undefined real values must not enter curve geometry");
+                }
+            }
+        }
+    }
+    put(first, QStringLiteral("x^2"));
+    settle();
+    puts("PASS: division by zero, complex results, inverse-function domains and zero gcd/lcm do not crash");
+
     // Range, visibility and invalid input continue to affect the native model.
     rowOption(first, 1); // Range
     js(QStringLiteral("(() => {const r=%1;r.from.value='0';r.to.value='2';"
@@ -384,6 +490,18 @@ int main(int argc, char **argv)
         }
     }
     const auto previous = curveAt(0)->expression().toString();
+    for (const auto &source : { QString(), QStringLiteral("."), QStringLiteral("x+"), QStringLiteral("()"),
+             QStringLiteral("a=2"), QStringLiteral("1/0"), QStringLiteral("sqrt(-1)") }) {
+        list->limits(first, source, QStringLiteral("2"));
+        settle();
+        if (curveAt(0)->expression().toString() != previous
+            || curveAt(0)->interval(QStringLiteral("x")) != qMakePair(0., 2.)
+            || js(ref(first) + QStringLiteral(".error.hidden")).toBool()) {
+            return fail("malformed range bounds must retain the previous graph and report an error");
+        }
+    }
+    list->limits(first, QStringLiteral("0"), QStringLiteral("2"));
+    settle();
     js(QStringLiteral("(() => {const r=%1;r.field.setValue('\\\\unknown{x}',"
                       "{silenceNotifications:true});send(r);})()")
             .arg(ref(first)));
@@ -516,11 +634,21 @@ int main(int argc, char **argv)
     const bool leftAligned = js(ref(first) + QStringLiteral(".controls.getBoundingClientRect().left < ") + ref(first)
         + QStringLiteral(".field.getBoundingClientRect().left"))
                                  .toBool();
+    if (!js(ref(first) + QStringLiteral(".remove.getBoundingClientRect().left > ") + ref(first)
+            + QStringLiteral(".field.getBoundingClientRect().right - 1"))
+            .toBool()) {
+        return fail("a left-side dock must place the delete button opposite the color circle");
+    }
     window.addDockWidget(Qt::RightDockWidgetArea, dock);
     if (!leftAligned || !wait([&] {
             return !js(QStringLiteral("document.body.classList.contains('controls-left')")).toBool();
         })) {
         return fail("row circles must follow either side of the dock");
+    }
+    if (!js(ref(first) + QStringLiteral(".remove.getBoundingClientRect().right < ") + ref(first)
+            + QStringLiteral(".field.getBoundingClientRect().left + 1"))
+            .toBool()) {
+        return fail("a right-side dock must mirror the delete button to the left");
     }
     window.activateWindow();
     settle();
@@ -586,6 +714,12 @@ int main(int argc, char **argv)
     if (count() != 1) {
         return fail("the final row must not be removable");
     }
+    js(ref(onlyId) + QStringLiteral(".remove.click()"));
+    list->remove(onlyId);
+    settle();
+    if (count() != 1 || !js(ref(onlyId) + QStringLiteral(".remove.disabled")).toBool()) {
+        return fail("neither the delete button nor a direct bridge call may remove the final row");
+    }
     // Import and externally remove a graph: no stale IDs or lost final row.
     auto request = Analitza::PlotsFactory::self()->requestPlot(
         Analitza::Expression(QStringLiteral("x->x^2")), Analitza::Dim2D, QSharedPointer<Analitza::Variables>::create());
@@ -614,6 +748,18 @@ int main(int argc, char **argv)
         });
         settle();
         window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SCREENSHOT"));
+        // Screenshot setup must not leave extra rows for subsequent slider checks.
+        while (count() > 1) {
+            const int before = count();
+            js(ref(idAt(before - 1)) + QStringLiteral(".remove.click()"));
+            if (!wait([&] {
+                    return count() == before - 1;
+                })) {
+                return fail("the delete cross must remove filled and empty rows");
+            }
+        }
+        put(onlyId, QString());
+        settle();
     }
     puts("PASS: the final row is retained; external import/removal and legacy hidden Add are preserved");
     // Exercise the real 3D dock/model while leaving its OpenGL canvas hidden:
@@ -702,6 +848,15 @@ int main(int argc, char **argv)
         }
     }
     const QString goodSurface = surfaceAt(0)->expression().toString();
+    for (const auto &source : malformed) {
+        list->edit(surfaceRow, source, QString(), true);
+        settle();
+        if (!surfaceAt(0) || surfaceAt(0)->expression().toString() != goodSurface
+            || js(ref(surfaceRow) + QStringLiteral(".error.hidden")).toBool()) {
+            std::fprintf(stderr, "FAIL: malformed 3D native input: %s\n", qPrintable(source));
+            return 31;
+        }
+    }
     js(QStringLiteral("(() => {const r=%1;r.field.setValue('z=x+z',{silenceNotifications:true});send(r);})()")
             .arg(ref(surfaceRow)));
     settle();
@@ -947,7 +1102,7 @@ int main(int argc, char **argv)
         })) {
         return fail("renaming a referenced parameter must offer its undefined old name again");
     }
-    rowOption(bRow, 4);
+    js(ref(bRow) + QStringLiteral(".remove.click()"));
     if (!wait([&] {
             return parameterId(QStringLiteral("b")).isEmpty()
                 && js(ref(parameterGraph) + QStringLiteral(".state.missing.includes('b')")).toBool();
