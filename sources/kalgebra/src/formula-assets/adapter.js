@@ -1,10 +1,10 @@
 (function(root) {
 'use strict';
 const supportedFunctions = new Set([
-  'sin',    'cos',    'tan',     'sqrt',      'exp',     'ln',     'abs',     'sec',     'csc',
-  'cot',    'sinh',   'cosh',    'tanh',      'sech',    'csch',   'coth',    'arcsin',  'arccos',
-  'arctan', 'arccot', 'arccosh', 'arccsc',    'arccsch', 'arcsec', 'arcsech', 'arcsinh', 'arctanh',
-  'log',    'floor',  'ceiling', 'factorial', 'min',     'max',    'gcd',     'lcm'
+  'sqrt', 'abs',    'sin',     'cos',     'tan',     'cot',    'ln',     'log',     'log2',
+  'exp',  'arcsin', 'arccos',  'arctan',  'min',     'max',    'floor',  'ceiling', 'factorial',
+  'sinh', 'cosh',   'tanh',    'sec',     'csc',     'arccot', 'gcd',    'lcm',     'sech',
+  'csch', 'coth',   'arcsinh', 'arccosh', 'arctanh', 'arcsec', 'arccsc', 'arcsech', 'arccsch'
 ]);
 const variadicFunctions = new Set(['min', 'max', 'gcd', 'lcm']);
 const functionAliases = {
@@ -17,6 +17,8 @@ const functionAliases = {
   ceil: 'ceiling'
 };
 function formatFunctionCall(name, args, latex) {
+  if (name === 'log2')
+    return latex ? '\\log_{2}\\left(' + args[0] + '\\right)' : '(ln(' + args[0] + ')/ln(2))';
   // Analitza 26.08.3 computes these inverse functions incorrectly.
   // Equivalent expressions preserve their mathematical definitions.
   if (!latex && name === 'arccot')
@@ -40,13 +42,24 @@ function formatFunctionCall(name, args, latex) {
 }
 const supportedVariables = new Set(['x', 'y', 't', 'a', 'b', 'c', 'e', 'pi']);
 function parseAscii(source, latex = false) {
-  source = source.trim().replace(/^x\s*->\s*/, '').replace(/^y\s*=\s*/, '');
+  source = source.trim();
+  if (/^[xy]\s*=\s*$/.test(source))
+    throw new Error('Complete the formula.');
+  const vertical = source.match(/^(?:x\s*=|y\s*->)\s*(.*)$/);
+  if (vertical) {
+    if (!vertical[1].trim())
+      throw new Error('Complete the formula.');
+    const value = parseAscii(vertical[1], latex);
+    return latex ? 'x=' + value : 'y->' + value;
+  }
+  source = source.replace(/^x\s*->\s*/, '').replace(/^y\s*=\s*/, '');
   if (!source)
     return '';
   if (source.length > 2000)
     throw new Error('Formula is too long. Use Text mode.');
   const tokens = [];
-  const tokenPattern = /\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z]+|[(),!+\-*/^|]/gy;
+  const tokenPattern =
+      /\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|log2\b|[A-Za-z]+|[(),!+\-*/^|]/gy;
   let position = 0;
   while (position < source.length) {
     tokenPattern.lastIndex = position;
@@ -141,9 +154,13 @@ function parseAscii(source, latex = false) {
 function fromLatex(latex, converter) {
   if (latex.length > 4000)
     throw new Error('Formula is too long.');
+  // MathLive serializes typed log2(x) as \log 2(x). Keep log(2*x) distinct.
+  latex = latex.replace(/\\log\s*_\s*(?:\{\s*2\s*\}|2)\s*/g, '\\operatorname{log2}');
+  latex = latex.replace(/\\log\s*2\s*(?=(?:\\left\s*)?\()/g, '\\operatorname{log2}');
   // Interactive MathLive insertion can serialize upright function names as mathrm.
-  latex = latex.replace(/\\operatorname\{\\mathrm\{([A-Za-z]+)\}\}/g, '\\operatorname{$1}');
-  latex = latex.replace(/\\(?:operatorname|mathrm)\{([A-Za-z]+)\}/g, (all, name) => {
+  latex =
+      latex.replace(/\\operatorname\{\\mathrm\{([A-Za-z][A-Za-z0-9]*)\}\}/g, '\\operatorname{$1}');
+  latex = latex.replace(/\\(?:operatorname|mathrm)\{([A-Za-z][A-Za-z0-9]*)\}/g, (all, name) => {
     if (!supportedFunctions.has(functionAliases[name] || name))
       throw new Error('Unsupported function: ' + name);
     return '\\operatorname{' + name + '}';
@@ -172,8 +189,9 @@ function fromLatex(latex, converter) {
   // MathLive exports nonstandard operator names as spaced letters.
   for (const name of [...supportedFunctions, ...Object.keys(functionAliases)].sort(
            (a, b) => b.length - a.length)) {
-    ascii =
-        ascii.replace(new RegExp('\\b' + name.split('').join('\\s*') + '\\s*(?=\\()', 'g'), name);
+    // A name can follow a coefficient directly, as in 2log2(x).
+    ascii = ascii.replace(
+        new RegExp('(?<![A-Za-z])' + name.split('').join('\\s*') + '\\s*(?=\\()', 'g'), name);
   }
   return parseAscii(ascii);
 }

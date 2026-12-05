@@ -15,6 +15,7 @@ class FormulaList : public QWidget {
 public:
     FormulaList(
         Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent = nullptr);
+    ~FormulaList() override;
     void refresh();
 
 private:

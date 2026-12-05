@@ -79,7 +79,9 @@ int main(int argc, char **argv)
         { QStringLiteral("\\cos\\left(x\\right)"), std::cos(0.5) },
         { QStringLiteral("\\tan\\left(x\\right)"), std::tan(0.5) },
         { QStringLiteral("\\ln\\left(x\\right)"), std::log(0.5) }, { QStringLiteral("\\left|x\\right|"), 0.5 },
-        { QStringLiteral("\\exp\\left(x\\right)"), std::exp(0.5) } };
+        { QStringLiteral("\\exp\\left(x\\right)"), std::exp(0.5) }, { QStringLiteral("\\log_{2}\\left(x\\right)"), -1 },
+        { QStringLiteral("\\log 2\\left(x\\right)"), -1 }, { QStringLiteral("2\\log_{2}\\left(x\\right)"), -2 },
+        { QStringLiteral("\\log\\left(2x\\right)"), 0 } };
     for (const auto &item : cases) {
         const int before = edited;
         put(item.first);
@@ -105,7 +107,8 @@ int main(int argc, char **argv)
         { QStringLiteral("arctanh(x)"), 0.5493061443340549 }, { QStringLiteral("log(100)"), 2 },
         { QStringLiteral("floor(x)"), 0 }, { QStringLiteral("ceiling(x)"), 1 }, { QStringLiteral("factorial(5)"), 120 },
         { QStringLiteral("5!"), 120 }, { QStringLiteral("min(x,2)"), 0.5 }, { QStringLiteral("max(x,2,3)"), 3 },
-        { QStringLiteral("gcd(12,18)"), 6 }, { QStringLiteral("lcm(12,18)"), 36 } };
+        { QStringLiteral("gcd(12,18)"), 6 }, { QStringLiteral("lcm(12,18)"), 36 }, { QStringLiteral("log2(8)"), 3 },
+        { QStringLiteral("log2(x)"), -1 } };
     for (const auto &item : extraCases) {
         const int before = edited;
         editor.setExpression(item.first);

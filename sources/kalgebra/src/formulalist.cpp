@@ -21,6 +21,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -293,7 +294,9 @@ public:
         QColor separator = palette().color(QPalette::Text);
         separator.setAlpha(85);
         painter.fillRect(0, height() - 1, width(), 1, separator);
-        if (list->m_activeRow == this) {
+        const QWidget *focused = QApplication::focusWidget();
+        if (list->m_activeRow == this && focused && focused->window() == window() && isAncestorOf(focused)
+            && window()->isActiveWindow()) {
             const QColor outline = palette().color(QPalette::Highlight);
             // Fill inside the widget instead of clipping a stroke at its edges.
             // Two logical pixels also align evenly at a 150% display scale.
@@ -433,12 +436,16 @@ FormulaList::FormulaList(
     auto *toolbarLayout = new QHBoxLayout;
     auto *functionSelector = new QComboBox(this);
     functionSelector->setObjectName(QStringLiteral("shared_functions"));
-    functionSelector->addItem(i18n("Functions"));
+    functionSelector->setPlaceholderText(i18n("Functions"));
     const QStringList names = QStringLiteral(
-        "sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh "
-        "arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm")
+        "sqrt abs sin cos tan cot ln log log2 exp arcsin arccos arctan min max floor ceiling factorial sinh cosh tanh "
+        "sec csc arccot gcd lcm sech csch coth arcsinh arccosh arctanh arcsec arccsc arcsech arccsch")
                                   .split(QLatin1Char(' '));
     functionSelector->addItems(names);
+    functionSelector->setCurrentIndex(-1);
+    auto comboPalette = functionSelector->palette();
+    comboPalette.setColor(QPalette::PlaceholderText, comboPalette.color(QPalette::ButtonText));
+    functionSelector->setPalette(comboPalette);
     functionSelector->view()->setMinimumWidth(
         qMax(180, functionSelector->fontMetrics().horizontalAdvance(QStringLiteral("Functions")) + 55));
     QStyleOptionComboBox comboStyle;
@@ -450,10 +457,10 @@ FormulaList::FormulaList(
             ->sizeFromContents(QStyle::CT_ComboBox, &comboStyle, labelSize, functionSelector)
             .width());
     connect(functionSelector, &QComboBox::activated, this, [this, functionSelector](int index) {
-        if (index > 0) {
+        if (index >= 0) {
             insertIntoActiveRow(functionSelector->itemText(index), true);
         }
-        functionSelector->setCurrentIndex(0);
+        functionSelector->setCurrentIndex(-1);
     });
     toolbarLayout->addStretch();
     toolbarLayout->addWidget(functionSelector);
@@ -503,10 +510,32 @@ FormulaList::FormulaList(
     connect(model, &QAbstractItemModel::dataChanged, this, [this] {
         syncRowsFromModel();
     });
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *focused) {
+        if (m_activeRow) {
+            m_activeRow->update();
+        }
+        if (!focused) {
+            return;
+        }
+        for (auto *row : m_rows) {
+            if (row->isAncestorOf(focused) && focused->window() == window()) {
+                setActiveRow(row);
+                break;
+            }
+        }
+    });
+    window()->installEventFilter(this);
     syncRowsFromModel();
     if (m_rows.isEmpty()) {
         appendEmptyRow();
     }
+}
+
+FormulaList::~FormulaList()
+{
+    // QWidget destruction can change focus after this class's members are gone.
+    disconnect(qApp, nullptr, this, nullptr);
+    window()->removeEventFilter(this);
 }
 
 void FormulaList::appendEmptyRow()
@@ -598,8 +627,22 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         row->errorLabel->setText(message);
         row->errorLabel->show();
     };
-    auto request = Analitza::PlotsFactory::self()->requestPlot(
-        Analitza::Expression(row->expressionText), Analitza::Dim2D, m_variables);
+    QString plotSource = row->expressionText;
+    static const QRegularExpression axisEquation(QStringLiteral("^\\s*([xy])\\s*=\\s*(.+)$"));
+    const auto equation = axisEquation.match(plotSource);
+    if (equation.hasMatch()) {
+        const QString parameter
+            = equation.captured(1) == QStringLiteral("x") ? QStringLiteral("y") : QStringLiteral("x");
+        plotSource = parameter + QStringLiteral("->(") + equation.captured(2) + QLatin1Char(')');
+    }
+    auto *factory = Analitza::PlotsFactory::self();
+    auto request = factory->requestPlot(Analitza::Expression(plotSource), Analitza::Dim2D, m_variables);
+    if (!request.canDraw() && request.expression().isCorrect() && request.expression().bvarList().isEmpty()) {
+        // A constant still describes y=f(x); keep an explicit parameter so the
+        // plot factory does not treat it as a standalone calculator result.
+        request = factory->requestPlot(
+            Analitza::Expression(QStringLiteral("x->(") + plotSource + QLatin1Char(')')), Analitza::Dim2D, m_variables);
+    }
     if (!request.canDraw()) {
         fail(request.errors().join(QStringLiteral("\n")));
         return;
@@ -694,6 +737,12 @@ void FormulaList::removeEmptyRow(FormulaRow *row)
 
 bool FormulaList::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == window() && (event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate)) {
+        if (m_activeRow) {
+            m_activeRow->update();
+        }
+    }
+
     // The unused space below the last block is also a target: drop there to
     // move a row to the end, including when there are manually added empty rows.
     if (watched->objectName() == QStringLiteral("formula_rows_body")) {

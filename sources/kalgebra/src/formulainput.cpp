@@ -153,6 +153,7 @@ void FormulaInput::blurEditor()
 void FormulaInput::insertLatex(const QString &latex)
 {
     if (m_ready) {
+        focusEditor();
         m_view->page()->runJavaScript(
             QStringLiteral("field.focus();field.executeCommand(['insert',%1]);send();").arg(javascriptString(latex)));
     }
@@ -160,6 +161,7 @@ void FormulaInput::insertLatex(const QString &latex)
 void FormulaInput::insertFunction(const QString &name)
 {
     if (m_ready) {
+        focusEditor();
         m_view->page()->runJavaScript(
             QStringLiteral("functionSelect.value=%1;functionSelect.onchange();").arg(javascriptString(name)));
     }

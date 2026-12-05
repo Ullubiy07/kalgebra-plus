@@ -41,6 +41,7 @@ int main(int argc, char **argv)
     KAlgebra window;
     window.resize(900, 600);
     window.show();
+    window.activateWindow();
     app.processEvents();
     auto *grid = window.findChild<QAction *>(QStringLiteral("show_grid"));
     auto *labels = window.findChild<QAction *>(QStringLiteral("show_axis_labels"));
@@ -339,6 +340,22 @@ int main(int argc, char **argv)
         || inputs().size() != 3 || model->rowCount() != 1) {
         return fail("shared controls must edit only the active row and preserve empty inputs");
     }
+    selected = false;
+    pageFor(last)->runJavaScript(QStringLiteral("field.executeCommand('selectAll');"), [&](const QVariant &) {
+        selected = true;
+    });
+    if (!wait([&] {
+            return selected;
+        })) {
+        return fail("could not select the current formula for the first menu item");
+    }
+    functions->setCurrentIndex(0);
+    QMetaObject::invokeMethod(functions, "activated", Qt::DirectConnection, Q_ARG(int, 0));
+    if (!wait([&] {
+            return model->index(0, 1).data().toString().contains(QLatin1Char('^'));
+        })) {
+        return fail("the first function must insert correctly after removing the Functions placeholder item");
+    }
     bool compactChecked = false, compactValid = false;
     pageFor(last)->runJavaScript(
         QStringLiteral(
@@ -574,8 +591,43 @@ int main(int argc, char **argv)
     if (functions->width() > functions->fontMetrics().horizontalAdvance(QStringLiteral("Functions")) + 40) {
         return fail("Functions must fit its label and arrow without unused space");
     }
-    if (functions->itemText(0) != QStringLiteral("Functions")) {
-        return fail("the function selector must say Functions without an ellipsis");
+    view->setFocus(Qt::MouseFocusReason);
+    settle();
+    if (leftBorder(imported) != ordinaryBorder) {
+        return fail("the outline must disappear when focus moves to the graph");
+    }
+    importedInput->focusEditor();
+    settle();
+    if (leftBorder(imported) == ordinaryBorder) {
+        return fail("the outline must return when the text cursor returns to the row");
+    }
+    if (functions->placeholderText() != QStringLiteral("Functions") || functions->currentIndex() != -1
+        || functions->findText(QStringLiteral("Functions")) != -1) {
+        return fail("Functions must be a button label, not a selectable menu entry");
+    }
+    const QStringList commonFunctions = { QStringLiteral("sqrt"), QStringLiteral("abs"), QStringLiteral("sin"),
+        QStringLiteral("cos"), QStringLiteral("tan"), QStringLiteral("cot"), QStringLiteral("ln"),
+        QStringLiteral("log"), QStringLiteral("log2"), QStringLiteral("exp") };
+    for (int i = 0; i < commonFunctions.size(); ++i) {
+        if (functions->itemText(i) != commonFunctions[i]) {
+            return fail("common functions must appear first in the menu");
+        }
+    }
+    bool menuOrderChecked = false;
+    bool menuOrderValid = false;
+    pageFor(importedInput)->runJavaScript(QStringLiteral("KAlgebraFormula.functionNames"), [&](const QVariant &value) {
+        const auto names = value.toList();
+        menuOrderValid = names.size() == functions->count();
+        for (int i = 0; menuOrderValid && i < names.size(); ++i) {
+            menuOrderValid = names[i].toString() == functions->itemText(i);
+        }
+        menuOrderChecked = true;
+    });
+    if (!wait([&] {
+            return menuOrderChecked;
+        })
+        || !menuOrderValid) {
+        return fail("native and MathLive function lists must contain the same functions in the same order");
     }
     bool contextMenuChecked = false;
     bool contextMenuBlocked = false;
@@ -620,7 +672,12 @@ int main(int argc, char **argv)
         QApplication::sendEvent(cornerCircle, &release);
     };
     clickCircle();
-    if (cornerCircle->isChecked() == shownBeforeMenu || curveBeforeDrag->isVisible() == shownBeforeMenu) {
+    // Loading an imported expression can asynchronously normalize and replace
+    // its plot; check visibility on the current model entry, not a stale pointer.
+    const auto *currentPlot = model->indexForName(QStringLiteral("external"))
+                                  .data(Analitza::PlotsModel::PlotRole)
+                                  .value<Analitza::PlotItem *>();
+    if (!currentPlot || cornerCircle->isChecked() == shownBeforeMenu || currentPlot->isVisible() == shownBeforeMenu) {
         return fail("left-click must still toggle graph visibility");
     }
     clickCircle();
@@ -652,6 +709,74 @@ int main(int argc, char **argv)
             return fail("the shared toolbar must not contain removed template buttons");
         }
     }
+    int plotRevision = 0;
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, [&] {
+        ++plotRevision;
+    });
+    QObject::connect(model, &QAbstractItemModel::dataChanged, [&] {
+        ++plotRevision;
+    });
+    struct ConstantCase {
+        QString source;
+        bool vertical;
+        double value;
+    };
+    const QList<ConstantCase> constantCases = { { QStringLiteral("1"), false, 1 }, { QStringLiteral("y=1"), false, 1 },
+        { QStringLiteral("x=1"), true, 1 }, { QStringLiteral("0"), false, 0 }, { QStringLiteral("x=0"), true, 0 },
+        { QStringLiteral("2+3"), false, 5 }, { QStringLiteral("x=2+3"), true, 5 },
+        { QStringLiteral("log2(8)"), false, 3 } };
+    auto checkConstant = [&](const ConstantCase &item) {
+        const int before = plotRevision;
+        if (rowWidget(last)->findChild<QAction *>(QStringLiteral("row_text_mode"))->isChecked()) {
+            rowWidget(last)->findChild<Analitza::ExpressionEdit *>()->setText(item.source);
+        } else {
+            last->setExpression(item.source);
+        }
+        if (!wait([&] {
+                return plotRevision > before && model->rowCount() == 2;
+            })) {
+            return false;
+        }
+        auto *curve = dynamic_cast<Analitza::PlaneCurve *>(
+            model->index(1).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>());
+        const QString parameter = item.vertical ? QStringLiteral("y") : QStringLiteral("x");
+        if (!curve || curve->parameters() != QStringList { parameter }) {
+            return false;
+        }
+        curve->setResolution(2000);
+        curve->update(QRectF(-4, 6, 8, -12));
+        if (curve->points().isEmpty()) {
+            return false;
+        }
+        for (const QPointF &point : curve->points()) {
+            if (std::abs((item.vertical ? point.x() : point.y()) - item.value) > 1e-10) {
+                return false;
+            }
+        }
+        const QPointF first = curve->points().first();
+        const QPointF lastPoint = curve->points().last();
+        return item.vertical ? first.y() <= -5.95 && lastPoint.y() >= 5.95
+                             : first.x() <= -3.95 && lastPoint.x() >= 3.95;
+    };
+    for (const auto &item : constantCases) {
+        if (!checkConstant(item)) {
+            std::fprintf(stderr, "FAIL: constant graph %s\n", qPrintable(item.source));
+            return 23;
+        }
+    }
+    auto *constantTextMode = rowWidget(last)->findChild<QAction *>(QStringLiteral("row_text_mode"));
+    constantTextMode->setChecked(true);
+    settle();
+    for (const auto &item : constantCases) {
+        if (item.source.contains(QStringLiteral("log2"))) {
+            continue; // log2 belongs to the visual adapter, not native Analitza syntax.
+        }
+        if (!checkConstant(item)) {
+            std::fprintf(stderr, "FAIL: Text-mode constant graph %s\n", qPrintable(item.source));
+            return 24;
+        }
+    }
+    puts("PASS: constants, y=1 and x=1 draw horizontal/vertical lines across the viewport in Formula and Text modes");
     if (qEnvironmentVariableIsSet("KALGEBRA_CHECK_SCREENSHOT")) {
         window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SCREENSHOT"));
     }

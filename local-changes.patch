@@ -174,17 +174,7 @@
 -        Analitza::Cn y = analyzer->calculateLambda().toReal();
 -        QPointF p(x, y.value());
 -        bool ch=addPoint(p);
-+        const Analitza::Expression result = analyzer->calculateLambda();
-+        if (!result.isCorrect() || !result.isReal()) {
-+            segmentStart = points.size();
-+            continue;
-+        }
-+        const Analitza::Cn y = result.toReal();
-+        if (y.isComplex() || !std::isfinite(y.value())) {
-+            segmentStart = points.size();
-+            continue;
-+        }
- 
+-
 -        bool jj=jumping;
 -        jumping=false;
 -        if(ch && !jj) {
@@ -197,6 +187,17 @@
 -                optimizeJump();
 -                jumps.append(points.count()-1);
 -                jumping=true;
++        const Analitza::Expression result = analyzer->calculateLambda();
++        if (!result.isCorrect() || !result.isReal()) {
++            segmentStart = points.size();
++            continue;
++        }
++        const Analitza::Cn y = result.toReal();
++        if (y.isComplex() || !std::isfinite(y.value())) {
++            segmentStart = points.size();
++            continue;
++        }
++
 +        const QPointF point(x, y.value());
 +        // Start each continuous piece independently: addPoint may replace its last
 +        // point, so it must not compare points on opposite sides of a domain gap.
@@ -224,3 +225,14 @@
  }
  
  QPair<QPointF, QString> FunctionX::image(const QPointF& p)
+@@ -253,8 +267,8 @@
+     double l_lim=0, r_lim=0;
+     
+     if (!hasIntervals()) {
+-        l_lim=viewport.left();
+-        r_lim=viewport.right();
++        l_lim = qMin(viewport.top(), viewport.bottom());
++        r_lim = qMax(viewport.top(), viewport.bottom());
+     } else {
+         QPair< double, double> limits = interval(parameters().at(0));
+         l_lim = limits.first;

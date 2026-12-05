@@ -267,8 +267,8 @@ void FunctionX::update(const QRectF& viewport)
     double l_lim=0, r_lim=0;
     
     if (!hasIntervals()) {
-        l_lim=viewport.left();
-        r_lim=viewport.right();
+        l_lim = qMin(viewport.top(), viewport.bottom());
+        r_lim = qMax(viewport.top(), viewport.bottom());
     } else {
         QPair< double, double> limits = interval(parameters().at(0));
         l_lim = limits.first;

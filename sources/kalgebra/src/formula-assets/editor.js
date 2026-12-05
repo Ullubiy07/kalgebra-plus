@@ -83,6 +83,7 @@ functionSelect.onchange = () => {
     ceiling: '\\lceil#0\\rceil',
     factorial: '{#0}!',
     sqrt: '\\sqrt{#0}',
+    log2: '\\log_{2}\\left(#0\\right)',
     abs: '\\left|#0\\right|'
   };
   const latex = special[name] ||
