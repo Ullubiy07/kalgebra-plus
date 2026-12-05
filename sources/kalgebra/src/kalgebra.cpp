@@ -45,6 +45,7 @@
 #include <KRecentFilesAction>
 #include <KStandardAction>
 #include <KToggleFullScreenAction>
+#include <QStackedWidget>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -273,7 +274,9 @@ KAlgebra::KAlgebra(QWidget *parent)
     b_viewport->setViewport(m_graph2d->definedViewport());
     b_tools->addTab(b_viewport, i18n("Viewport"));
 
-    b_dock_funcs->setWidget(b_tools);
+    m_graphTools = new QStackedWidget(b_dock_funcs);
+    m_graphTools->addWidget(b_tools);
+    b_dock_funcs->setWidget(m_graphTools);
     b_dock_funcs->setFeatures(QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetMovable);
     m_tabs->addTab(m_graph2d, i18n("&2D Graph"));
     c_results->addOptionsObserver(new Add2DOption(this));
@@ -338,6 +341,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     t_exp->setExamples(Analitza::PlotsFactory::self()->examples(Analitza::Dim3D));
     t_exp->setAns(QStringLiteral("x"));
     t_model3d = new Analitza::PlotsModel(this);
+    t_model3d->setObjectName(QStringLiteral("main_functions3d"));
     m_graph3d = new Analitza::PlotsView3DES(tridim);
     m_graph3d->setModel(t_model3d);
     m_graph3d->setUseSimpleRotation(true);
@@ -346,6 +350,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     m_tabs->addTab(tridim, i18n("&3D Graph"));
     t_layo->addWidget(m_graph3d);
     t_layo->addWidget(t_exp);
+    t_exp->hide(); // Retain the legacy Text entry point; the shared list replaces its UI.
 
     connect(t_exp, &Analitza::ExpressionEdit::returnPressed, this, &KAlgebra::new_func3d);
     c_results->addOptionsObserver(new Add3DOption(this));
@@ -684,6 +689,7 @@ void KAlgebra::tabChanged(int n)
         c_exp->setFocus();
         break;
     case 1:
+        m_graphTools->setCurrentWidget(b_tools);
         b_dock_funcs->show();
         b_dock_funcs->raise();
 
@@ -692,7 +698,14 @@ void KAlgebra::tabChanged(int n)
         //             b_add->setFocus();
         break;
     case 2:
-        t_exp->setFocus();
+        if (!m_formulaList3d) {
+            m_formulaList3d = new FormulaList(t_model3d, c_varsModel->variables(), m_graphTools,
+                FormulaList::Dimension::ThreeD);
+            m_graphTools->addWidget(m_formulaList3d);
+        }
+        m_graphTools->setCurrentWidget(m_formulaList3d);
+        b_dock_funcs->show();
+        b_dock_funcs->raise();
         break;
     case 3:
         d_filter->setFocus();

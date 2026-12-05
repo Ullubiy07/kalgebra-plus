@@ -40,8 +40,39 @@ function formatFunctionCall(name, args, latex) {
     return '\\left(' + args[0] + '\\right)!';
   return '\\operatorname{' + name + '}\\left(' + args.join(',') + '\\right)';
 }
-const supportedVariables = new Set(['x', 'y', 't', 'a', 'b', 'c', 'e', 'pi']);
-function parseAscii(source, latex = false) {
+const supportedVariables = new Set(['x', 'y', 'z', 't', 'a', 'b', 'c', 'e', 'pi']);
+function parseSurface(source, latex) {
+  source = source.trim();
+  if (!source)
+    return '';
+  let dependent = 'z';
+  let body = source;
+  let explicitAxis = false;
+  const equation = source.match(/^([xyz])\s*=\s*(.*)$/);
+  const lambda = source.match(/^\(\s*([xyz])\s*,\s*([xyz])\s*\)\s*->\s*(.*)$/);
+  if (equation) {
+    dependent = equation[1];
+    body = equation[2];
+    explicitAxis = true;
+  } else if (lambda && lambda[1] !== lambda[2]) {
+    dependent = ['x', 'y', 'z'].find(name => !lambda.slice(1, 3).includes(name));
+    body = lambda[3];
+    explicitAxis = true;
+  }
+  if (!body.trim())
+    throw new Error('Complete the formula.');
+  if (new RegExp('\\b' + dependent + '\\b').test(body))
+    throw new Error('Express ' + dependent + ' using the other two coordinates.');
+  const value = parseAscii(body, latex);
+  if (latex)
+    return (explicitAxis ? dependent + '=' : '') + value;
+  const parameters = ['x', 'y', 'z'].filter(name => name !== dependent).join(',');
+  return '(' + parameters + ')->' + value;
+}
+
+function parseAscii(source, latex = false, dimension = 2) {
+  if (dimension === 3)
+    return parseSurface(source, latex);
   source = source.trim();
   if (/^[xy]\s*=\s*$/.test(source))
     throw new Error('Complete the formula.');
@@ -151,7 +182,7 @@ function parseAscii(source, latex = false) {
     throw new Error('Unexpected bracket or symbol.');
   return result;
 }
-function fromLatex(latex, converter) {
+function fromLatex(latex, converter, dimension = 2) {
   if (latex.length > 4000)
     throw new Error('Formula is too long.');
   // MathLive serializes typed log2(x) as \log 2(x). Keep log(2*x) distinct.
@@ -193,12 +224,12 @@ function fromLatex(latex, converter) {
     ascii = ascii.replace(
         new RegExp('(?<![A-Za-z])' + name.split('').join('\\s*') + '\\s*(?=\\()', 'g'), name);
   }
-  return parseAscii(ascii);
+  return parseAscii(ascii, false, dimension);
 }
 const api = {
   parseAscii,
   fromLatex,
-  toLatex: source => parseAscii(source, true),
+  toLatex: (source, dimension = 2) => parseAscii(source, true, dimension),
   functionNames: [...supportedFunctions]
 };
 if (typeof module !== 'undefined')

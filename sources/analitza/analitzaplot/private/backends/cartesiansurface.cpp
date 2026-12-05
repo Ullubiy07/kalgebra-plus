@@ -143,7 +143,7 @@ QVector3D Fyz::fromParametricArgs(double u, double v)
     arg(QStringLiteral("y"))->setValue(u);
     arg(QStringLiteral("z"))->setValue(v);    
     
-    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
+    return QVector3D(analyzer->calculateLambda().toReal().value(), u, v);
 }
 
 void Fyz::update(const QVector3D & /*oppositecorner1*/, const QVector3D & /*oppositecorner2*/)

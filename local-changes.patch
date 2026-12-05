@@ -236,3 +236,8 @@
      } else {
          QPair< double, double> limits = interval(parameters().at(0));
          l_lim = limits.first;
+--- a/analitzaplot/private/backends/cartesiansurface.cpp
++++ b/analitzaplot/private/backends/cartesiansurface.cpp
+@@ -146 +146 @@
+-    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
++    return QVector3D(analyzer->calculateLambda().toReal().value(), u, v);

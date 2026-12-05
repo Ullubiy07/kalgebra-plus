@@ -7,6 +7,7 @@ api.MathfieldElement.fontsDirectory = './fonts';
 api.MathfieldElement.soundsDirectory = null;
 api.MathfieldElement.restoreFocusWhenDocumentFocused = false;
 const container = document.getElementById('rows');
+const formulaDimension = Number(document.body.dataset.dimension) || 2;
 const rows = new Map();
 let bridge = null;
 let activeId = null;
@@ -27,7 +28,7 @@ function send(row) {
   try {
     const expression = row.state.textMode ?
         row.text.value :
-        KAlgebraFormula.fromLatex(row.field.value, api.convertLatexToAsciiMath);
+        KAlgebraFormula.fromLatex(row.field.value, api.convertLatexToAsciiMath, formulaDimension);
     row.inputError = '';
     bridge.edit(row.id, expression, '', filled);
   } catch (error) {
@@ -199,7 +200,7 @@ function applySource(row, source) {
   row.inputError = '';
   try {
     row.field.setValue(
-        KAlgebraFormula.toLatex(KAlgebraFormula.parseAscii(source)), {silenceNotifications: true});
+        KAlgebraFormula.toLatex(source, formulaDimension), {silenceNotifications: true});
   } catch (error) {
     // Imported expressions beyond the Formula subset remain editable in Text.
     row.state.textMode = true;

@@ -35,6 +35,8 @@ class VariablesModel;
 class ExpressionEdit;
 }
 
+class QStackedWidget;
+class FormulaList;
 class ConsoleHtml;
 class FunctionEdit;
 class KRecentFilesAction;
@@ -72,6 +74,8 @@ private:
     Analitza::PlotsModel *b_funcsModel;
     QTreeView *b_funcs;
     QTabWidget *b_tools;
+    QStackedWidget *m_graphTools;
+    FormulaList *m_formulaList3d = nullptr;
     Analitza::PlotsView2D *m_graph2d;
     QDockWidget *b_dock_funcs;
     FunctionEdit *b_funced;

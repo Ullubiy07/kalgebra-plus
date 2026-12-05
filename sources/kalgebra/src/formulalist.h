@@ -17,8 +17,10 @@ class FormulaRow;
 class FormulaList : public QWidget {
     Q_OBJECT
 public:
-    FormulaList(
-        Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent = nullptr);
+    enum class Dimension { TwoD, ThreeD };
+
+    FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables,
+        QWidget *parent = nullptr, Dimension dimension = Dimension::TwoD);
     ~FormulaList() override;
     void refresh();
 
@@ -46,6 +48,7 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void run(const QString &method, const QJsonArray &arguments);
 
+    const Dimension m_dimension;
     Analitza::PlotsModel *m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
     QWebEngineView *m_view;

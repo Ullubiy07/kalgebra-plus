@@ -27,7 +27,7 @@
 #include <analitza/analyzer.h>
 #include <analitza/expression.h>
 #include <analitza/value.h>
-#include <analitzaplot/planecurve.h>
+#include <analitzaplot/functiongraph.h>
 #include <analitzaplot/plotsfactory.h>
 #include <analitzaplot/plotsmodel.h>
 #include <cmath>
@@ -55,13 +55,14 @@ public:
     bool rangeEnabled = false;
 };
 
-FormulaList::FormulaList(
-    Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent)
+FormulaList::FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables,
+    QWidget *parent, Dimension dimension)
     : QWidget(parent)
+    , m_dimension(dimension)
     , m_plotModel(model)
     , m_variables(variables)
 {
-    setObjectName(QStringLiteral("formula_list"));
+    setObjectName(m_dimension == Dimension::ThreeD ? QStringLiteral("formula_list3d") : QStringLiteral("formula_list"));
     setMinimumWidth(310);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -141,6 +142,8 @@ FormulaList::FormulaList(
         return;
     }
     QString html = QString::fromUtf8(file.readAll());
+    html.replace(
+        QStringLiteral("__DIMENSION__"), m_dimension == Dimension::ThreeD ? QStringLiteral("3") : QStringLiteral("2"));
     html.replace(QStringLiteral("__BG__"), background.name());
     html.replace(QStringLiteral("__FG__"), palette().color(QPalette::Text).name());
     html.replace(QStringLiteral("__ACCENT__"), palette().color(QPalette::Highlight).name());
@@ -239,7 +242,7 @@ void FormulaList::syncRowsFromModel()
             row = appendEmptyRow();
             row->plotName = plot->name();
         }
-        if (auto *curve = dynamic_cast<Analitza::PlaneCurve *>(plot)) {
+        if (auto *curve = dynamic_cast<Analitza::FunctionGraph *>(plot)) {
             row->rangeEnabled = curve->hasIntervals();
             if (curve->hasIntervals() && !curve->parameters().isEmpty()) {
                 const auto interval = curve->interval(curve->parameters().first());
@@ -398,6 +401,9 @@ void FormulaList::options(const QString &id, int x, int y)
     auto *range = menu->addAction(i18n("Range"));
     range->setCheckable(true);
     range->setChecked(row->rangeEnabled);
+    if (m_dimension == Dimension::ThreeD) {
+        range->setToolTip(i18n("From/To apply to both surface parameters."));
+    }
     connect(range, &QAction::toggled, row, [this, row](bool checked) {
         row->rangeEnabled = checked;
         row->updateTimer->start();
@@ -498,28 +504,43 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         row->plotError = message;
     };
     QString plotSource = row->expressionText;
-    static const QRegularExpression axisEquation(QStringLiteral("^\\s*([xy])\\s*=\\s*(.+)$"));
-    const auto equation = axisEquation.match(plotSource);
-    if (equation.hasMatch()) {
-        const QString parameter
-            = equation.captured(1) == QStringLiteral("x") ? QStringLiteral("y") : QStringLiteral("x");
-        plotSource = parameter + QStringLiteral("->(") + equation.captured(2) + QLatin1Char(')');
+    const auto dimension = m_dimension == Dimension::ThreeD ? Analitza::Dim3D : Analitza::Dim2D;
+    if (m_dimension == Dimension::ThreeD) {
+        static const QRegularExpression equation3d(QStringLiteral("^\\s*([xyz])\\s*=\\s*(.+)$"));
+        const auto equation = equation3d.match(plotSource);
+        if (equation.hasMatch()) {
+            QStringList parameters { QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") };
+            parameters.removeOne(equation.captured(1));
+            plotSource = QLatin1Char('(') + parameters.join(QLatin1Char(',')) + QStringLiteral(")->(")
+                + equation.captured(2) + QLatin1Char(')');
+        } else if (!plotSource.contains(QStringLiteral("->"))) {
+            // Even constants and expressions in x alone describe surfaces.
+            plotSource = QStringLiteral("(x,y)->(") + plotSource + QLatin1Char(')');
+        }
+    } else {
+        static const QRegularExpression axisEquation(QStringLiteral("^\\s*([xy])\\s*=\\s*(.+)$"));
+        const auto equation = axisEquation.match(plotSource);
+        if (equation.hasMatch()) {
+            const QString parameter
+                = equation.captured(1) == QStringLiteral("x") ? QStringLiteral("y") : QStringLiteral("x");
+            plotSource = parameter + QStringLiteral("->(") + equation.captured(2) + QLatin1Char(')');
+        }
     }
     auto *factory = Analitza::PlotsFactory::self();
-    auto request = factory->requestPlot(Analitza::Expression(plotSource), Analitza::Dim2D, m_variables);
-    if (!request.canDraw() && request.expression().isCorrect() && request.expression().bvarList().isEmpty()) {
+    auto request = factory->requestPlot(Analitza::Expression(plotSource), dimension, m_variables);
+    if (m_dimension == Dimension::TwoD && !request.canDraw() && request.expression().isCorrect()
+        && request.expression().bvarList().isEmpty()) {
         // A constant still describes y=f(x); keep an explicit parameter so the
         // plot factory does not treat it as a standalone calculator result.
         request = factory->requestPlot(
-            Analitza::Expression(QStringLiteral("x->(") + plotSource + QLatin1Char(')')), Analitza::Dim2D, m_variables);
+            Analitza::Expression(QStringLiteral("x->(") + plotSource + QLatin1Char(')')), dimension, m_variables);
     }
     if (!request.canDraw()) {
         fail(request.errors().join(QStringLiteral("\n")));
         return;
     }
     const QString plotName = index.isValid() ? row->plotName : m_plotModel->freeId();
-    std::unique_ptr<Analitza::PlaneCurve> curve(
-        static_cast<Analitza::PlaneCurve *>(request.create(row->color, plotName)));
+    std::unique_ptr<Analitza::FunctionGraph> curve(request.create(row->color, plotName));
     if (row->rangeEnabled) {
         auto evaluateBound = [this](const QString &expressionText, bool &ok) {
             Analitza::Analyzer analyzer(m_variables);

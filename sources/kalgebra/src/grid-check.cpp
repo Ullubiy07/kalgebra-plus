@@ -34,8 +34,10 @@
 #include <analitzaplot/planecurve.h>
 #include <analitzaplot/plotsfactory.h>
 #include <analitzaplot/plotsmodel.h>
+#include <analitzaplot/surface.h>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 int main(int argc, char **argv)
 {
@@ -266,7 +268,7 @@ int main(int argc, char **argv)
     };
     auto put = [&](const QString &id, const QString &source) {
         js(QStringLiteral("(() => {const row=%1; if(row.state.textMode) row.text.value=%2; "
-                          "else row.field.setValue(KAlgebraFormula.toLatex(KAlgebraFormula.parseAscii(%2)),"
+                          "else row.field.setValue(KAlgebraFormula.toLatex(%2,formulaDimension),"
                           "{silenceNotifications:true});send(row);})()")
                 .arg(ref(id), quote(source)));
     };
@@ -614,5 +616,171 @@ int main(int argc, char **argv)
         window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SCREENSHOT"));
     }
     puts("PASS: the final row is retained; external import/removal and legacy hidden Add are preserved");
+    // Exercise the real 3D dock/model while leaving its OpenGL canvas hidden:
+    // the offscreen Qt platform cannot create a usable OpenGL widget context.
+    for (auto *widget : QApplication::allWidgets()) {
+        if (widget->objectName() == QStringLiteral("formula_list3d")) {
+            return fail("the 3D editor must stay unloaded until entering 3D");
+        }
+    }
+    auto *list2d = list;
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 2));
+    list = nullptr;
+    for (auto *widget : QApplication::allWidgets()) {
+        if (widget->objectName() == QStringLiteral("formula_list3d")) {
+            list = qobject_cast<FormulaList *>(widget);
+            break;
+        }
+    }
+    model = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions3d"));
+    if (!list || !model || !list->isVisible() || list2d->isVisible()) {
+        return fail("3D must show its formula list in place of the 2D tools");
+    }
+    browser = list->findChild<QWebEngineView *>(QStringLiteral("formula_list_web"));
+    page = browser->page();
+    if (!wait([&] {
+            return count() == 1;
+        })
+        || js(QStringLiteral("formulaDimension")).toInt() != 3) {
+        return fail("the shared editor did not initialize in 3D mode");
+    }
+    const QString surfaceRow = idAt(0);
+    auto surfaceAt = [&](int index) {
+        return dynamic_cast<Analitza::Surface *>(
+            model->index(index).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>());
+    };
+    struct SurfaceCase {
+        QString source;
+        std::function<double(const QVector3D &)> residual;
+    };
+    const QList<SurfaceCase> surfaces = { { QStringLiteral("x^2+y^2"),
+                                              [](const QVector3D &p) {
+                                                  return p.z() - p.x() * p.x() - p.y() * p.y();
+                                              } },
+        { QStringLiteral("z=sin(x)*cos(y)"),
+            [](const QVector3D &p) {
+                return p.z() - std::sin(p.x()) * std::cos(p.y());
+            } },
+        { QStringLiteral("z=1"),
+            [](const QVector3D &p) {
+                return p.z() - 1;
+            } },
+        { QStringLiteral("x=1"),
+            [](const QVector3D &p) {
+                return p.x() - 1;
+            } },
+        { QStringLiteral("y=x+z"),
+            [](const QVector3D &p) {
+                return p.y() - p.x() - p.z();
+            } },
+        { QStringLiteral("x"),
+            [](const QVector3D &p) {
+                return p.z() - p.x();
+            } },
+        { QStringLiteral("log2(x^2+y^2+1)"), [](const QVector3D &p) {
+             return p.z() - std::log2(p.x() * p.x() + p.y() * p.y() + 1);
+         } } };
+    for (const auto &item : surfaces) {
+        put(surfaceRow, item.source);
+        settle();
+        auto *surface = surfaceAt(0);
+        if (model->rowCount() != 1 || !surface) {
+            std::fprintf(stderr, "FAIL: missing surface for %s\n", qPrintable(item.source));
+            return 25;
+        }
+        surface->update(QVector3D(), QVector3D());
+        if (surface->vertices().isEmpty() || surface->indexes().isEmpty()) {
+            return fail("a 3D formula must produce actual surface geometry");
+        }
+        for (const auto &point : surface->vertices()) {
+            if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(point.z())
+                || std::abs(item.residual(point)) > 1e-4) {
+                std::fprintf(stderr, "FAIL: incorrect surface samples for %s\n", qPrintable(item.source));
+                return 26;
+            }
+        }
+    }
+    const QString goodSurface = surfaceAt(0)->expression().toString();
+    js(QStringLiteral("(() => {const r=%1;r.field.setValue('z=x+z',{silenceNotifications:true});send(r);})()")
+            .arg(ref(surfaceRow)));
+    settle();
+    if (surfaceAt(0)->expression().toString() != goodSurface
+        || js(ref(surfaceRow) + QStringLiteral(".error.hidden")).toBool()) {
+        return fail("a bad 3D formula must retain the previous surface and show its error");
+    }
+    put(surfaceRow, QStringLiteral("x^2+y^2"));
+    settle();
+    rowOption(surfaceRow, 1);
+    js(QStringLiteral("(() => {const r=%1;r.from.value='0';r.to.value='2';"
+                      "r.to.dispatchEvent(new Event('input',{bubbles:true}));})()")
+            .arg(ref(surfaceRow)));
+    if (!wait([&] {
+            return surfaceAt(0)->hasIntervals() && surfaceAt(0)->interval(QStringLiteral("x")) == qMakePair(0., 2.)
+                && surfaceAt(0)->interval(QStringLiteral("y")) == qMakePair(0., 2.);
+        })) {
+        return fail("3D Range must apply to both surface parameters");
+    }
+    surfaceAt(0)->update(QVector3D(), QVector3D());
+    for (const auto &point : surfaceAt(0)->vertices()) {
+        if (point.x() < -1e-6 || point.x() > 2 + 1e-6 || point.y() < -1e-6 || point.y() > 2 + 1e-6) {
+            return fail("a 3D surface escaped its requested parameter range");
+        }
+    }
+    js(ref(surfaceRow) + QStringLiteral(".circle.click()"));
+    if (!wait([&] {
+            return !surfaceAt(0)->isVisible();
+        })) {
+        return fail("3D circles must hide their surfaces");
+    }
+    js(ref(surfaceRow) + QStringLiteral(".circle.click()"));
+    if (!wait([&] {
+            return surfaceAt(0)->isVisible();
+        })) {
+        return fail("3D circles must restore their surfaces");
+    }
+    surfaceAt(0)->setColor(QColor(QStringLiteral("#abcdef")));
+    if (!wait([&] {
+            return js(ref(surfaceRow) + QStringLiteral(".circle.style.getPropertyValue('--color')")).toString()
+                == QStringLiteral("#abcdef");
+        })) {
+        return fail("3D plot colors must stay synchronized with the shared editor");
+    }
+    rowOption(surfaceRow, 0);
+    put(surfaceRow, QStringLiteral("z=x+y"));
+    settle();
+    surfaceAt(0)->update(QVector3D(), QVector3D());
+    for (const auto &point : surfaceAt(0)->vertices()) {
+        if (std::abs(point.z() - point.x() - point.y()) > 1e-5) {
+            return fail("Text mode must also update 3D surfaces");
+        }
+    }
+    key(surfaceRow, QStringLiteral("Enter"));
+    if (!wait([&] {
+            return count() == 2;
+        })) {
+        return fail("3D navigation must append another formula row");
+    }
+    const QString secondSurface = idAt(1);
+    put(secondSurface, QStringLiteral("z=x-y"));
+    if (!wait([&] {
+            return model->rowCount() == 2 && surfaceAt(1);
+        })) {
+        return fail("3D rows must add multiple surfaces instead of replacing the whole model");
+    }
+    rowOption(secondSurface, 4);
+    if (!wait([&] {
+            return count() == 1 && model->rowCount() == 1;
+        })) {
+        return fail("removing a 3D row must remove only its surface");
+    }
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 1));
+    if (!list2d->isVisible() || list->isVisible()) {
+        return fail("returning to 2D must restore its original tools");
+    }
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 2));
+    if (list->findChildren<QWebEngineView *>().size() != 1 || count() != 1) {
+        return fail("returning to 3D must reuse its existing editor and formulas");
+    }
+    puts("PASS: 3D uses the same lazy dock editor; surfaces, axis planes, Text, ranges, colors and multiple rows work");
     return 0;
 }

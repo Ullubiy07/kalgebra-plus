@@ -91,3 +91,18 @@ for (const value of ['0', '1', '2+3', 'log2(8)']) {
 assert.throws(() => parseAscii('x='));
 assert.throws(() => parseAscii('y='));
 console.log('PASS: horizontal constants and vertical x=... expressions preserve their orientation');
+
+// The same editor can describe 3D surfaces without changing 2D equation rules.
+for (const source of ['x^2+y^2', 'z=sin(x)*cos(y)', '1', 'z=1', 'x=1', 'y=x+z', 'x=sin(y)+z']) {
+  const canonical = parseAscii(source, false, 3);
+  assert.match(canonical, /^\([xyz],[xyz]\)->/);
+  assert.equal(fromLatex(toLatex(source, 3), convertLatexToAsciiMath, 3), canonical, source);
+  assert.equal(fromLatex(toLatex(canonical, 3), convertLatexToAsciiMath, 3), canonical, source);
+}
+assert.equal(parseAscii('x^2+y^2', false, 3), '(x,y)->((x^2)+(y^2))');
+assert.equal(parseAscii('x=1', false, 3), '(y,z)->1');
+assert.equal(parseAscii('y=1', false, 3), '(x,z)->1');
+assert.equal(parseAscii('z=1', false, 3), '(x,y)->1');
+for (const source of ['x=', 'y=', 'z=', 'z=x+z', 'x=x+y', '(x,x)->1'])
+  assert.throws(() => parseAscii(source, false, 3), source);
+console.log('PASS: 3D surfaces, constant planes and axis orientation round-trip; incomplete/self-dependent input is rejected');
