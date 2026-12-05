@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QDockWidget>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -52,10 +53,13 @@ public:
         setAcceptDrops(true);
         setProperty("formula_row_id", QUuid::createUuid().toByteArray());
         auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(5, 6, 5, 7);
+        layout->setContentsMargins(0, 0, 0, 1);
+        layout->setSpacing(0);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto *rowLayout = new QHBoxLayout;
+        rowLayout->setSpacing(0);
         auto *optionsMenu = new QMenu(this);
+        optionsMenu->setObjectName(QStringLiteral("row_options_menu"));
 
         visibilityAction = new QAction(i18n("Show graph"), this);
         visibilityAction->setCheckable(true);
@@ -66,7 +70,7 @@ public:
         colorButton->setCheckable(true);
         colorButton->setChecked(true);
         colorButton->setFocusPolicy(Qt::NoFocus);
-        colorButton->setToolTip(i18n("Show/hide graph"));
+        colorButton->setToolTip(i18n("Show/hide graph; right-click for options"));
         colorButton->setObjectName(QStringLiteral("row_color"));
         colorButton->hide();
 
@@ -85,16 +89,7 @@ public:
         auto *removeAction = optionsMenu->addAction(i18n("Remove"));
         removeAction->setObjectName(QStringLiteral("row_remove"));
 
-        auto *optionsButton = new QToolButton(this);
-        optionsButton->setText(QStringLiteral("⋮"));
-        optionsButton->setAutoRaise(true);
-        optionsButton->setFixedSize(24, 24);
-        optionsButton->setToolTip(i18n("Options"));
-        connect(optionsButton, &QToolButton::clicked, this, [optionsButton, optionsMenu] {
-            optionsMenu->exec(optionsButton->mapToGlobal(QPoint(0, optionsButton->height())));
-        });
-
-        createEditors(rowLayout, optionsButton);
+        createEditors(rowLayout, optionsMenu);
         layout->addLayout(rowLayout);
         createRangeInputs(layout);
 
@@ -173,7 +168,7 @@ public:
             list->removeRow(this);
         });
     }
-    void createEditors(QHBoxLayout *rowLayout, QToolButton *optionsButton)
+    void createEditors(QHBoxLayout *rowLayout, QMenu *optionsMenu)
     {
         inputModes = new QStackedWidget(this);
         formulaEditor = new FormulaInput(inputModes, true);
@@ -188,22 +183,27 @@ public:
         textEditor->setFixedHeight(58);
         textEditor->installEventFilter(list);
         inputModes->addWidget(textEditor);
-        rowLayout->addWidget(inputModes, 1);
+        auto *editorLayout = new QVBoxLayout;
+        editorLayout->setContentsMargins(5, 6, 5, 7);
+        editorLayout->addWidget(inputModes);
+        rowLayout->addLayout(editorLayout, 1);
         auto *controls = new QFrame(this);
         controls->setObjectName(QStringLiteral("row_drag_handle"));
         controls->setAutoFillBackground(true);
         controls->setBackgroundRole(QPalette::AlternateBase);
         controls->setCursor(Qt::OpenHandCursor);
-        controls->setToolTip(i18n("Drag to reorder"));
+        controls->setToolTip(i18n("Drag to reorder; right-click for options"));
+        controls->setFixedSize(40, 40);
         auto *controlsLayout = new QHBoxLayout(controls);
-        controlsLayout->setContentsMargins(5, 6, 3, 6);
-        controlsLayout->setSpacing(3);
-        controlsLayout->addWidget(colorButton, 0, Qt::AlignVCenter);
-        controlsLayout->addWidget(optionsButton, 0, Qt::AlignVCenter);
-        rowLayout->addWidget(controls);
-        for (auto *handle : { static_cast<QWidget *>(controls), static_cast<QWidget *>(colorButton),
-                 static_cast<QWidget *>(optionsButton) }) {
+        controlsLayout->setContentsMargins(0, 0, 0, 0);
+        controlsLayout->addWidget(colorButton, 0, Qt::AlignCenter);
+        rowLayout->addWidget(controls, 0, Qt::AlignTop);
+        for (auto *handle : { static_cast<QWidget *>(controls), static_cast<QWidget *>(colorButton) }) {
             handle->installEventFilter(this);
+            handle->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(handle, &QWidget::customContextMenuRequested, this, [handle, optionsMenu](const QPoint &position) {
+                optionsMenu->popup(handle->mapToGlobal(position));
+            });
         }
         textEditor->setAcceptDrops(false);
         for (auto *child : formulaEditor->findChildren<QWidget *>()) {
@@ -229,7 +229,7 @@ public:
     {
         rangeInputs = new QWidget(this);
         auto *rangeLayout = new QHBoxLayout(rangeInputs);
-        rangeLayout->setContentsMargins(0, 0, 0, 0);
+        rangeLayout->setContentsMargins(5, 0, 5, 7);
         fromInput = new QLineEdit(QStringLiteral("0"), rangeInputs);
         toInput = new QLineEdit(QStringLiteral("2*pi"), rangeInputs);
         fromInput->setObjectName(QStringLiteral("row_from"));
@@ -241,6 +241,7 @@ public:
         layout->addWidget(rangeInputs);
         rangeInputs->hide();
         errorLabel = new QLabel(this);
+        errorLabel->setContentsMargins(5, 0, 5, 7);
         errorLabel->setWordWrap(true);
         errorLabel->setTextFormat(Qt::PlainText);
         errorLabel->setStyleSheet(QStringLiteral("color:#e58b73"));
@@ -412,9 +413,20 @@ FormulaList::FormulaList(
         appendEmptyRow();
         focusAdjacentRow(m_rows.last(), 0);
     });
-    toolbarLayout->addWidget(add);
     toolbarLayout->addStretch();
+    toolbarLayout->addWidget(add);
     layout->addLayout(toolbarLayout);
+    for (auto *ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
+        if (auto *dock = qobject_cast<QDockWidget *>(ancestor)) {
+            auto alignToolbar = [toolbarLayout](Qt::DockWidgetArea area) {
+                toolbarLayout->setDirection(
+                    area == Qt::LeftDockWidgetArea ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+            };
+            connect(dock, &QDockWidget::dockLocationChanged, this, alignToolbar);
+            alignToolbar(dock->dockLocation());
+            break;
+        }
+    }
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll);

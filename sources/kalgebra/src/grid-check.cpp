@@ -6,13 +6,17 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QThread>
@@ -501,13 +505,74 @@ int main(int argc, char **argv)
         || !reorderedFocusValid) {
         return fail("keyboard navigation must follow the reordered blocks");
     }
+    auto *corner = imported->findChild<QWidget *>(QStringLiteral("row_drag_handle"));
+    const QPoint cornerPosition = corner->mapTo(imported, QPoint());
+    if (cornerPosition != QPoint(imported->width() - corner->width(), 0)) {
+        return fail("the control block must touch the row's upper-right corner");
+    }
+    auto *cornerCircle = imported->findChild<QPushButton *>(QStringLiteral("row_color"));
+    if (cornerCircle->mapTo(corner, cornerCircle->rect().center()) != corner->rect().center()) {
+        return fail("the circle must be centered horizontally and vertically inside its corner block");
+    }
+    auto *options = imported->findChild<QMenu *>(QStringLiteral("row_options_menu"));
+    const bool shownBeforeMenu = cornerCircle->isChecked();
+    QContextMenuEvent circleMenu(QContextMenuEvent::Mouse, cornerCircle->rect().center(),
+        cornerCircle->mapToGlobal(cornerCircle->rect().center()));
+    QApplication::sendEvent(cornerCircle, &circleMenu);
+    if (!options->isVisible() || cornerCircle->isChecked() != shownBeforeMenu) {
+        return fail("right-click on a circle must open options without changing graph visibility");
+    }
+    options->hide();
+    auto *emptyCorner = emptyRow->findChild<QWidget *>(QStringLiteral("row_drag_handle"));
+    auto *emptyOptions = emptyRow->findChild<QMenu *>(QStringLiteral("row_options_menu"));
+    QContextMenuEvent emptyMenu(
+        QContextMenuEvent::Mouse, emptyCorner->rect().center(), emptyCorner->mapToGlobal(emptyCorner->rect().center()));
+    QApplication::sendEvent(emptyCorner, &emptyMenu);
+    if (!emptyOptions->isVisible()) {
+        return fail("an empty row must retain access to its options through the corner block");
+    }
+    emptyOptions->hide();
+    auto clickCircle = [&] {
+        const QPointF position = cornerCircle->rect().center();
+        const QPointF global = cornerCircle->mapToGlobal(position.toPoint());
+        QMouseEvent press(QEvent::MouseButtonPress, position, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(cornerCircle, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, position, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(cornerCircle, &release);
+    };
+    clickCircle();
+    if (cornerCircle->isChecked() == shownBeforeMenu || curveBeforeDrag->isVisible() == shownBeforeMenu) {
+        return fail("left-click must still toggle graph visibility");
+    }
+    clickCircle();
+    QDockWidget *dock = nullptr;
+    for (auto *ancestor = list->parentWidget(); ancestor && !dock; ancestor = ancestor->parentWidget()) {
+        dock = qobject_cast<QDockWidget *>(ancestor);
+    }
+    if (!dock) {
+        return fail("the formula panel must be in a dock");
+    }
+    window.addDockWidget(Qt::RightDockWidgetArea, dock);
+    settle();
+    if (functions->geometry().right() >= add->geometry().left()) {
+        return fail("a right dock must place Functions left and Add in the opposite corner");
+    }
+    window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+    settle();
+    if (add->geometry().right() >= functions->geometry().left()) {
+        return fail("a left dock must mirror the toolbar corners");
+    }
+    window.addDockWidget(Qt::RightDockWidgetArea, dock);
+    settle();
     for (auto *button : list->findChildren<QToolButton *>()) {
         if (QStringList { QStringLiteral("a/b"), QStringLiteral("x²"), QStringLiteral("√"), QStringLiteral("sin"),
-                QStringLiteral("cos"), QStringLiteral("π") }
+                QStringLiteral("cos"), QStringLiteral("π"), QStringLiteral("⋮") }
                 .contains(button->text())) {
             return fail("the shared toolbar must not contain removed template buttons");
         }
     }
+    puts("PASS: corner controls are flush, right-click opens options, left-click toggles visibility and toolbar "
+         "mirrors the dock");
     puts("PASS: blocks reorder without recreating editors; ranges and plots survive, navigation follows their order");
     puts("PASS: empty rows persist, Backspace removes only its row, and the final row cannot be removed");
     puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");
