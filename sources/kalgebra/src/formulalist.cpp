@@ -473,7 +473,7 @@ void FormulaList::removeEmpty(const QString &id)
 void FormulaList::remove(const QString &id)
 {
     if (auto *row = findRow(id)) {
-        if (m_rows.size() == 1 && m_dimension == Dimension::TwoD) {
+        if (m_rows.size() == 1) {
             row->updateTimer->stop();
             row->expressionText.clear();
             row->hasContent = false;
@@ -566,7 +566,7 @@ void FormulaList::options(const QString &id, int x, int y)
         }
         publishRows();
     });
-    const bool clearLast = m_rows.size() == 1 && m_dimension == Dimension::TwoD;
+    const bool clearLast = m_rows.size() == 1;
     auto *remove = menu->addAction(clearLast ? i18n("Clear") : i18n("Remove"));
     remove->setEnabled(m_rows.size() > 1 || clearLast);
     connect(remove, &QAction::triggered, row, [this, row] {

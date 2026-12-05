@@ -872,6 +872,19 @@ int main(int argc, char **argv)
             }
         }
     }
+    js(ref(surfaceRow) + QStringLiteral(".remove.click()"));
+    if (!wait([&] {
+            return count() == 1 && model->rowCount() == 0
+                && js(ref(surfaceRow) + QStringLiteral(".text.value")).toString().isEmpty();
+        })) {
+        return fail("the last 3D cross must clear its surface while retaining an empty editor");
+    }
+    put(surfaceRow, QStringLiteral("x^2+y^2"));
+    if (!wait([&] {
+            return model->rowCount() == 1 && surfaceAt(0);
+        })) {
+        return fail("the cleared final 3D field must accept a new surface");
+    }
     const QString goodSurface = surfaceAt(0)->expression().toString();
     for (const auto &source : malformed) {
         list->edit(surfaceRow, source, QString(), true);

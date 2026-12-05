@@ -29,7 +29,6 @@
 #include <QAction>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
 #include <QResizeEvent>
@@ -75,6 +74,7 @@ Dictionary::Dictionary(QWidget *p)
     auto *descr = m_information;
     descr->setObjectName(QStringLiteral("dictionary_information"));
     descr->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    descr->setAutoFillBackground(true);
     QFormLayout *descrLayo = new QFormLayout;
     QVBoxLayout *graphLayo = new QVBoxLayout(this);
     m_name = new QLabel(descr);
@@ -90,6 +90,11 @@ Dictionary::Dictionary(QWidget *p)
     m_graph->setTicksShown(Qt::Horizontal | Qt::Vertical);
     m_graph->setModel(m_funcs);
     m_graph->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    descr->setParent(m_graph);
+    for (auto *label : { m_name, m_descr, m_sample, m_example }) {
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+    }
 
     m_name->setIndent(10);
     m_descr->setIndent(10);
@@ -103,11 +108,8 @@ Dictionary::Dictionary(QWidget *p)
     descrLayo->addRow(i18n("<b>%1</b>", m_ops->headerData(2, Qt::Horizontal).toString()), m_sample);
     descrLayo->addRow(i18n("<b>%1</b>", m_ops->headerData(3, Qt::Horizontal).toString()), m_example);
     descrLayo->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    auto *informationRow = new QHBoxLayout;
-    informationRow->addWidget(descr);
-    informationRow->addStretch();
-    graphLayo->addLayout(informationRow);
-    graphLayo->addWidget(m_graph, 1);
+    graphLayo->setContentsMargins(0, 0, 0, 0);
+    graphLayo->addWidget(m_graph);
     descr->setLayout(descrLayo);
 
     m_graph->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -147,23 +149,27 @@ void Dictionary::resizeInformation()
     if (!m_information || !m_information->layout() || !layout()) {
         return;
     }
-    const auto margins = layout()->contentsMargins();
-    const int width = qMin(420, qMax(1, QWidget::width() - margins.left() - margins.right()));
-    m_information->setFixedWidth(width);
+    constexpr int inset = 10;
     auto *informationLayout = m_information->layout();
-    for (auto *label : { m_descr, m_sample, m_example }) {
+    const int availableWidth = qMax(1, QWidget::width() - 2 * inset);
+    const int naturalWidth = informationLayout->totalSizeHint().width();
+    const int width = qMin(availableWidth, qMin(420, naturalWidth));
+    m_information->setFixedWidth(width);
+    for (auto *label : { m_name, m_descr, m_sample, m_example }) {
         label->setMinimumHeight(0);
     }
     informationLayout->invalidate();
     informationLayout->activate();
     // QFormLayout otherwise uses the one-line minimum of wrapped labels when
     // the card is compact. Reserve the actual text height at its current width.
-    for (auto *label : { m_descr, m_sample, m_example }) {
+    for (auto *label : { m_name, m_descr, m_sample, m_example }) {
         label->setMinimumHeight(qMax(label->fontMetrics().height(), label->heightForWidth(label->width())));
     }
     informationLayout->invalidate();
     m_information->setFixedHeight(informationLayout->totalMinimumSize().height());
     informationLayout->activate();
+    m_information->move(inset, inset);
+    m_information->raise();
 }
 
 void Dictionary::activated(const QModelIndex &idx, const QModelIndex &prev)

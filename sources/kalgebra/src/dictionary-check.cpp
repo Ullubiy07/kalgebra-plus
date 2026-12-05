@@ -62,12 +62,18 @@ int main(int argc, char **argv)
         return fail("selecting sin must populate the information and graph");
     }
     if (information->height() > dictionary.height() / 3 || information->width() > 520 || information->x() > 20
-        || graph->QWidget::height() < dictionary.height() * 0.65 || !textFits()) {
+        || graph->geometry() != dictionary.rect() || information->parentWidget() != graph || !textFits()) {
         std::fprintf(stderr, "Information=%dx%d at x=%d, graph height=%d\n", information->width(),
             information->height(), information->x(), graph->QWidget::height());
-        return fail("Information must stay compact on the left and leave most of the height for the graph");
+        return fail("Information must overlay the full-size graph in the upper-left corner");
     }
     const int compactHeight = information->height();
+    const int sinWidth = information->width();
+    choose(QStringLiteral("diff"));
+    if (information->width() >= sinWidth || !textFits()) {
+        return fail("short information must shrink to its content instead of leaving an empty wide card");
+    }
+    choose(QStringLiteral("sin"));
     const QPointF start(25, graph->QWidget::height() - 25);
     auto mouse = [&](QEvent::Type type, QPointF position, Qt::MouseButton button, Qt::MouseButtons buttons) {
         QMouseEvent event(type, position, position, button, buttons, Qt::NoModifier);
@@ -132,7 +138,8 @@ int main(int argc, char **argv)
     if (graph->model()->rowCount() != 0) {
         return fail("clearing selection must clear the curve");
     }
-    puts("PASS: popular operation ordering, compact left information, interactive graph, all operation previews, "
+    puts("PASS: popular operation ordering, compact information overlay, full-size interactive graph, all operation "
+         "previews, "
          "case-insensitive search and narrow layout");
     if (qEnvironmentVariableIsSet("KALGEBRA_DICTIONARY_SCREENSHOT")) {
         dictionary.resize(1000, 750);
