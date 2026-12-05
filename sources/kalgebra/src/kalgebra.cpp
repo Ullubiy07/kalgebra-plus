@@ -137,6 +137,11 @@ KAlgebra::KAlgebra(QWidget *parent)
     resize(900, 500);
 
     m_tabs = new QTabWidget;
+    m_tabs->setObjectName(QStringLiteral("graph_tabs"));
+    m_tabs->setStyleSheet(QStringLiteral(
+        "QTabWidget#graph_tabs::pane { border: 0; }"
+        "QTabWidget#graph_tabs > QTabBar::tab { border: 0; background: transparent; padding: 6px 10px; }"
+        "QTabWidget#graph_tabs > QTabBar::tab:selected { background: palette(midlight); }"));
     setCentralWidget(m_tabs);
 
     setStatusBar(new QStatusBar(this));
