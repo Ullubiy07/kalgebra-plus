@@ -169,6 +169,18 @@ const Plotter2D::GridInfo Plotter2D::getGridInfo() const
     return ret; 
 }
 
+namespace {
+QPen gridLinePen(const QColor &color, const QPainter *painter, qreal logicalWidth = 1)
+{
+    // A non-antialiased 1-DIP stroke can alternate between one and two pixels
+    // at fractional scale factors. Keep its physical width integral and fixed.
+    QPen pen(color);
+    pen.setCosmetic(true);
+    pen.setWidth(qMax(1, qRound(logicalWidth * painter->device()->devicePixelRatioF())));
+    return pen;
+}
+}
+
 void Plotter2D::drawGrid(QPaintDevice *qpd)
 {
     QPainter p;
@@ -205,8 +217,10 @@ void Plotter2D::drawAxes(QPainter* painter, GridStyle gridStyle) const
 
 void Plotter2D::drawMainAxes(QPainter* painter) const
 {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, false);
     const QFontMetrics fm(painter->font());
-    const QPen axesPen(m_axeColor, 1, Qt::SolidLine);
+    const QPen axesPen = gridLinePen(m_axeColor, painter);
     const QPointF center = toWidget(QPointF(0.,0.));
     
     painter->setPen(axesPen);
@@ -229,6 +243,7 @@ void Plotter2D::drawMainAxes(QPainter* painter) const
         
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->drawPie(rectX, startAngleX, spanAngle);
+        painter->setRenderHint(QPainter::Antialiasing, false);
     }
 
     if (m_showAxes&Qt::Vertical)
@@ -261,6 +276,7 @@ void Plotter2D::drawMainAxes(QPainter* painter) const
         //EO write coords
     }
 
+    painter->restore();
 }
 
 const QString Plotter2D::computeAngleLabelByFrac(unsigned int n, unsigned int d) const
@@ -661,10 +677,10 @@ void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridSty
 {
     painter->setRenderHint(QPainter::Antialiasing, false);
     
-    const QPen gridPen(m_gridColor);
-    const QPen subGridPen(computeSubGridColor());
-    const QPen gridPenBold(gridPen.brush(), 2);
-    const QPen subGridPenBold(subGridPen.brush(), gridPenBold.widthF());
+    const QPen gridPen = gridLinePen(m_gridColor, painter);
+    const QPen subGridPen = gridLinePen(computeSubGridColor(), painter);
+    const QPen gridPenBold = gridLinePen(m_gridColor, painter, 2);
+    const QPen subGridPenBold = gridLinePen(computeSubGridColor(), painter, 2);
     
     const unsigned short nsubinc = gridinfo.subinc; // count for draw sub intervals
     const bool drawminor = m_showMinorGrid || m_showMinorTicks;
@@ -715,7 +731,7 @@ void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridSty
             
             if ((m_showTicks & Qt::Horizontal))
             {
-                painter->setPen(QPen(QPalette().text().color()));
+                painter->setPen(gridLinePen(QPalette().text().color(), painter));
                 painter->drawLine(p, p+QPointF(0.,-3.));
             }
         }
@@ -729,7 +745,7 @@ void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridSty
             
             if ((m_showTicks & Qt::Horizontal) && m_showMinorTicks)
             {
-                painter->setPen(QPen(QPalette().text().color()));
+                painter->setPen(gridLinePen(QPalette().text().color(), painter));
                 painter->drawLine(p, p+QPointF(0.,-3.));
             }
         }
@@ -752,7 +768,7 @@ void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridSty
             
             if ((m_showTicks & Qt::Horizontal))
             {
-                painter->setPen(QPen(QPalette().text().color()));
+                painter->setPen(gridLinePen(QPalette().text().color(), painter));
                 painter->drawLine(p, p+QPointF(3.,0.));
             }
         }
@@ -766,7 +782,7 @@ void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridSty
             
             if ((m_showTicks & Qt::Horizontal) && m_showMinorTicks)
             {
-                painter->setPen(QPen(QPalette().text().color()));
+                painter->setPen(gridLinePen(QPalette().text().color(), painter));
                 painter->drawLine(p, p+QPointF(3.,0.));
             }
         }

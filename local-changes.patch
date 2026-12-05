@@ -268,7 +268,28 @@
 +        ret.subinc = 4;
 +    }
 +
-@@ -258,9 +250,14 @@
+@@ -179,0 +172,12 @@
++namespace {
++QPen gridLinePen(const QColor &color, const QPainter *painter, qreal logicalWidth = 1)
++{
++    // A non-antialiased 1-DIP stroke can alternate between one and two pixels
++    // at fractional scale factors. Keep its physical width integral and fixed.
++    QPen pen(color);
++    pen.setCosmetic(true);
++    pen.setWidth(qMax(1, qRound(logicalWidth * painter->device()->devicePixelRatioF())));
++    return pen;
++}
++}
++
+@@ -215,0 +220,2 @@
++    painter->save();
++    painter->setRenderHint(QPainter::Antialiasing, false);
+@@ -217 +223 @@
+-    const QPen axesPen(m_axeColor, 1, Qt::SolidLine);
++    const QPen axesPen = gridLinePen(m_axeColor, painter);
+@@ -239,0 +246 @@
++        painter->setRenderHint(QPainter::Antialiasing, false);
+@@ -258,9 +265,15 @@
 -    //write coords
 -    QString rightBound=QString::number(viewport.right());
 -    int width=painter->fontMetrics().boundingRect(rightBound).width();
@@ -292,7 +313,8 @@
 +        //EO write coords
 +    }
 +
-@@ -307,0 +305,25 @@
++    painter->restore();
+@@ -307,0 +321,25 @@
 +namespace {
 +QString linearGridLabel(double value, double step)
 +{
@@ -318,14 +340,14 @@
 +}
 +}
 +
-@@ -313,6 +334,0 @@
+@@ -313,6 +350,0 @@
 -    const double fontHeight = painter->fontMetrics().height();
 -    
 -    const bool incbig = (M_PI <= gridinfo.inc);
 -    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
 -    const unsigned int step = std::ceil(M_PI/gridinfo.inc);
 -    
-@@ -327,0 +344,53 @@
+@@ -327,0 +360,53 @@
 +    if (m_scaleMode == Linear) {
 +        const QFontMetricsF metrics(painter->font());
 +        const QPointF origin = toWidget(QPointF(0, 0));
@@ -379,3 +401,24 @@
 +    const bool incbig = (M_PI <= gridinfo.inc);
 +    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
 +    const unsigned int step = std::ceil(M_PI/gridinfo.inc);
+@@ -595,4 +680,4 @@
+-    const QPen gridPen(m_gridColor);
+-    const QPen subGridPen(computeSubGridColor());
+-    const QPen gridPenBold(gridPen.brush(), 2);
+-    const QPen subGridPenBold(subGridPen.brush(), gridPenBold.widthF());
++    const QPen gridPen = gridLinePen(m_gridColor, painter);
++    const QPen subGridPen = gridLinePen(computeSubGridColor(), painter);
++    const QPen gridPenBold = gridLinePen(m_gridColor, painter, 2);
++    const QPen subGridPenBold = gridLinePen(computeSubGridColor(), painter, 2);
+@@ -649 +734 @@
+-                painter->setPen(QPen(QPalette().text().color()));
++                painter->setPen(gridLinePen(QPalette().text().color(), painter));
+@@ -663 +748 @@
+-                painter->setPen(QPen(QPalette().text().color()));
++                painter->setPen(gridLinePen(QPalette().text().color(), painter));
+@@ -686 +771 @@
+-                painter->setPen(QPen(QPalette().text().color()));
++                painter->setPen(gridLinePen(QPalette().text().color(), painter));
+@@ -700 +785 @@
+-                painter->setPen(QPen(QPalette().text().color()));
++                painter->setPen(gridLinePen(QPalette().text().color(), painter));

@@ -212,6 +212,48 @@ int main(int argc, char **argv)
         const double scale = view.toWidget(QPointF(1, 0)).x() - view.toWidget(QPointF(0, 0)).x();
         return spacing(engine, majorColor) / scale;
     };
+    struct StrokeSample {
+        QPointF point;
+        QColor color;
+        bool vertical;
+    };
+    const QColor minorColor(qRound(0.4 * majorColor.red() + 0.6 * 255),
+        qRound(0.4 * majorColor.green() + 0.6 * 255), qRound(0.4 * majorColor.blue() + 0.6 * 255));
+    const QColor axisColor(100, 100, 255);
+    const QVector<StrokeSample> samples {
+        { QPointF(1, 0.37), majorColor, true },
+        { QPointF(0.2, 0.37), minorColor, true },
+        { QPointF(0.37, 1), majorColor, false },
+        { QPointF(0.37, 0.2), minorColor, false },
+        { QPointF(0, 0.37), axisColor, true },
+        { QPointF(0.37, 0), axisColor, false },
+    };
+    for (double dpr : { 1.0, 1.25, 1.5, 2.0 }) {
+        for (int frame = 0; frame < 24; ++frame) {
+            const double shift = frame * 0.125 * 10 / view.QWidget::width();
+            setSpan(10, shift, shift);
+            QImage image((QSizeF(view.size()) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(dpr);
+            image.fill(Qt::white);
+            view.record(&image);
+            for (const auto &sample : samples) {
+                const QPointF position = view.toWidget(sample.point) * dpr;
+                int thickness = 0;
+                for (int offset = -4; offset <= 4; ++offset) {
+                    const QPoint pixel = position.toPoint() + (sample.vertical ? QPoint(offset, 0) : QPoint(0, offset));
+                    if (image.pixelColor(pixel) == sample.color) {
+                        ++thickness;
+                    }
+                }
+                if (thickness != qRound(dpr)) {
+                    std::fprintf(stderr, "DPR %.2f, frame %d: stroke has %d physical pixels instead of %d\n",
+                        dpr, frame, thickness, qRound(dpr));
+                    return fail("grid and axis brightness must stay constant during fractional-pixel panning");
+                }
+            }
+        }
+    }
+    puts("PASS: grid lines retain their physical pixel width while panning at 100%, 125%, 150% and 200%");
     for (double step : { 2., 1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 2e-6, 1e-6, 1e-12 }) {
         setSpan(step * 10);
         RecordingDevice device(view.size());
