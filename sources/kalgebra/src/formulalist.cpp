@@ -1,4 +1,5 @@
 #include "formulalist.h"
+#include "functionnames.h"
 #include "plotparameters.h"
 #include <KLocalizedString>
 #include <QAbstractItemView>
@@ -74,10 +75,7 @@ FormulaList::FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Anali
     m_functionSelector = new QComboBox(this);
     m_functionSelector->setObjectName(QStringLiteral("shared_functions"));
     m_functionSelector->setPlaceholderText(i18n("Functions"));
-    const QStringList names = QStringLiteral(
-        "sqrt abs sin cos tan cot ln log log2 exp arcsin arccos arctan min max floor ceiling factorial sinh cosh tanh "
-        "sec csc arccot gcd lcm sech csch coth arcsinh arccosh arctanh arcsec arccsc arcsech arccsch")
-                                  .split(QLatin1Char(' '));
+    const auto names = scalarFunctionNames();
     m_functionSelector->addItems(names);
     m_functionSelector->setCurrentIndex(-1);
     auto comboPalette = m_functionSelector->palette();
@@ -475,6 +473,18 @@ void FormulaList::removeEmpty(const QString &id)
 void FormulaList::remove(const QString &id)
 {
     if (auto *row = findRow(id)) {
+        if (m_rows.size() == 1 && m_dimension == Dimension::TwoD) {
+            row->updateTimer->stop();
+            row->expressionText.clear();
+            row->hasContent = false;
+            row->valid = false;
+            row->plotError.clear();
+            ++row->sourceVersion;
+            updatePlotForRow(row);
+            publishRows();
+            focusRow(row);
+            return;
+        }
         removeRow(row);
     }
 }
@@ -556,10 +566,11 @@ void FormulaList::options(const QString &id, int x, int y)
         }
         publishRows();
     });
-    auto *remove = menu->addAction(i18n("Remove"));
-    remove->setEnabled(m_rows.size() > 1);
+    const bool clearLast = m_rows.size() == 1 && m_dimension == Dimension::TwoD;
+    auto *remove = menu->addAction(clearLast ? i18n("Clear") : i18n("Remove"));
+    remove->setEnabled(m_rows.size() > 1 || clearLast);
     connect(remove, &QAction::triggered, row, [this, row] {
-        removeRow(row);
+        this->remove(row->id);
     });
     menu->popup(m_view->mapToGlobal(QPoint(x, y)));
 }

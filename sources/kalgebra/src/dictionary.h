@@ -22,22 +22,21 @@
 #include <QSortFilterProxyModel>
 #include <QWidget>
 
-namespace Analitza
-{
+namespace Analitza {
 class Variables;
 class PlotsView2D;
 class PlotsModel;
 }
 
 class QLabel;
+class QGroupBox;
 class QModelIndex;
 class OperatorsModel;
 
 /**
     @author Aleix Pol
 */
-class Dictionary : public QWidget
-{
+class Dictionary : public QWidget {
     Q_OBJECT
 public:
     Dictionary(QWidget *p = nullptr);
@@ -53,6 +52,9 @@ public Q_SLOTS:
     void setFilter(const QString &);
 
 private:
+    void resizeEvent(QResizeEvent *event) override;
+    void resizeInformation();
+    QGroupBox *m_information = nullptr;
     QLabel *m_name;
     QLabel *m_descr;
     QLabel *m_sample;

@@ -17,6 +17,7 @@
  *************************************************************************************/
 
 #include "dictionary.h"
+#include "functionnames.h"
 #include <analitza/expression.h>
 #include <analitza/variables.h>
 #include <analitzagui/operatorsmodel.h>
@@ -25,37 +26,69 @@
 #include <analitzaplot/plotsfactory.h>
 #include <analitzaplot/plotsmodel.h>
 
+#include <QAction>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
+#include <QKeySequence>
 #include <QLabel>
+#include <QResizeEvent>
 #include <QVBoxLayout>
 #include <klocalizedstring.h>
+
+namespace {
+class DictionarySortProxy final : public QSortFilterProxyModel {
+public:
+    using QSortFilterProxyModel::QSortFilterProxyModel;
+
+protected:
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
+    {
+        const QString leftName = left.siblingAtColumn(0).data().toString();
+        const QString rightName = right.siblingAtColumn(0).data().toString();
+        static const auto names = scalarFunctionNames();
+        auto rank = [&](const QString &name) {
+            // Analitza exposes the general root operator instead of sqrt.
+            const int index = names.indexOf(name == QStringLiteral("root") ? QStringLiteral("sqrt") : name);
+            return index < 0 ? names.size() : index;
+        };
+        const auto leftRank = rank(leftName);
+        const auto rightRank = rank(rightName);
+        return leftRank == rightRank ? QString::localeAwareCompare(leftName, rightName) < 0 : leftRank < rightRank;
+    }
+};
+}
 
 Dictionary::Dictionary(QWidget *p)
     : QWidget(p)
 {
     m_ops = new OperatorsModel(this);
-    m_sortProxy = new QSortFilterProxyModel(this);
+    m_sortProxy = new DictionarySortProxy(this);
     m_sortProxy->setSourceModel(m_ops);
-    m_sortProxy->sort(2, Qt::AscendingOrder);
-    m_sortProxy->setFilterKeyColumn(2);
+    m_sortProxy->sort(0, Qt::AscendingOrder);
+    m_sortProxy->setFilterKeyColumn(0);
+    m_sortProxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
 
     m_vars = QSharedPointer<Analitza::Variables>(new Analitza::Variables);
 
-    QGroupBox *descr = new QGroupBox(i18n("Information"), this);
-    descr->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_information = new QGroupBox(i18n("Information"), this);
+    auto *descr = m_information;
+    descr->setObjectName(QStringLiteral("dictionary_information"));
+    descr->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     QFormLayout *descrLayo = new QFormLayout;
     QVBoxLayout *graphLayo = new QVBoxLayout(this);
     m_name = new QLabel(descr);
     m_descr = new QLabel(descr);
+    m_descr->setWordWrap(true);
     m_sample = new QLabel(descr);
     m_example = new QLabel(descr);
+    m_sample->setWordWrap(true);
+    m_example->setWordWrap(true);
     m_funcs = new Analitza::PlotsModel(descr);
-    m_graph = new Analitza::PlotsView2D(descr);
-    m_graph->setTicksShown(Qt::Orientation(0));
+    m_graph = new Analitza::PlotsView2D(this);
+    m_graph->setObjectName(QStringLiteral("dictionary_plot"));
+    m_graph->setTicksShown(Qt::Horizontal | Qt::Vertical);
     m_graph->setModel(m_funcs);
-    m_graph->setReadOnly(true);
-    m_graph->setViewport(QRect(QPoint(-30, 7), QPoint(30, -7)));
     m_graph->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_name->setIndent(10);
@@ -70,16 +103,67 @@ Dictionary::Dictionary(QWidget *p)
     descrLayo->addRow(i18n("<b>%1</b>", m_ops->headerData(2, Qt::Horizontal).toString()), m_sample);
     descrLayo->addRow(i18n("<b>%1</b>", m_ops->headerData(3, Qt::Horizontal).toString()), m_example);
     descrLayo->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    graphLayo->addWidget(descr);
-    graphLayo->addWidget(m_graph);
+    auto *informationRow = new QHBoxLayout;
+    informationRow->addWidget(descr);
+    informationRow->addStretch();
+    graphLayo->addLayout(informationRow);
+    graphLayo->addWidget(m_graph, 1);
     descr->setLayout(descrLayo);
 
+    m_graph->setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto *grid = new QAction(i18n("Grid"), m_graph);
+    grid->setCheckable(true);
+    grid->setChecked(m_graph->showGrid());
+    connect(grid, &QAction::toggled, m_graph, [this](bool shown) {
+        m_graph->setShowGrid(shown);
+    });
+    auto *labels = new QAction(i18n("Axis Labels"), m_graph);
+    labels->setCheckable(true);
+    labels->setChecked(true);
+    connect(labels, &QAction::toggled, m_graph, [this](bool shown) {
+        m_graph->setTicksShown(shown ? Qt::Horizontal | Qt::Vertical : Qt::Orientations());
+    });
+    auto *reset = new QAction(i18n("Reset View"), m_graph);
+    reset->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
+    reset->setShortcutContext(Qt::WidgetShortcut);
+    connect(reset, &QAction::triggered, m_graph, &Analitza::PlotsView2D::resetViewport);
+    m_graph->addActions({ grid, labels, reset });
+
     m_funcs->clear();
+    resizeInformation();
     //     connect(m_list, SIGNAL(clicked(QModelIndex)), this, SLOT(activated(QModelIndex)));
 }
 
-Dictionary::~Dictionary()
+Dictionary::~Dictionary() { }
+
+void Dictionary::resizeEvent(QResizeEvent *event)
 {
+    QWidget::resizeEvent(event);
+    resizeInformation();
+}
+
+void Dictionary::resizeInformation()
+{
+    if (!m_information || !m_information->layout() || !layout()) {
+        return;
+    }
+    const auto margins = layout()->contentsMargins();
+    const int width = qMin(420, qMax(1, QWidget::width() - margins.left() - margins.right()));
+    m_information->setFixedWidth(width);
+    auto *informationLayout = m_information->layout();
+    for (auto *label : { m_descr, m_sample, m_example }) {
+        label->setMinimumHeight(0);
+    }
+    informationLayout->invalidate();
+    informationLayout->activate();
+    // QFormLayout otherwise uses the one-line minimum of wrapped labels when
+    // the card is compact. Reserve the actual text height at its current width.
+    for (auto *label : { m_descr, m_sample, m_example }) {
+        label->setMinimumHeight(qMax(label->fontMetrics().height(), label->heightForWidth(label->width())));
+    }
+    informationLayout->invalidate();
+    m_information->setFixedHeight(informationLayout->totalMinimumSize().height());
+    informationLayout->activate();
 }
 
 void Dictionary::activated(const QModelIndex &idx, const QModelIndex &prev)
@@ -106,13 +190,17 @@ void Dictionary::activated(const QModelIndex &idx, const QModelIndex &prev)
         m_sample->setText(sample);
         m_example->setText(example);
 
-        m_funcs->addPlot(Analitza::PlotsFactory::self()->requestPlot(e, Analitza::Dim2D, m_vars).create(QColor(0, 150, 0), QStringLiteral("dict")));
+        const auto request = Analitza::PlotsFactory::self()->requestPlot(e, Analitza::Dim2D, m_vars);
+        if (request.canDraw()) {
+            m_funcs->addPlot(request.create(QColor(0, 150, 0), QStringLiteral("dict")));
+        }
     } else {
         m_name->setText(QString());
         m_descr->setText(QString());
         m_sample->setText(QString());
         m_example->setText(QString());
     }
+    resizeInformation();
 }
 
 void Dictionary::setFilter(const QString &filter)

@@ -363,7 +363,9 @@ function sync(states, controlsOnLeft) {
     row.circle.classList.toggle('off', !state.visible);
     row.circle.setAttribute('aria-pressed', String(state.visible));
     row.circle.hidden = !hasContent(row) || !!state.parameter;
-    row.remove.disabled = states.length <= 1;
+    row.remove.disabled = states.length <= 1 && formulaDimension !== 2;
+    row.remove.title = states.length === 1 ? 'Clear expression' : 'Remove expression';
+    row.remove.setAttribute('aria-label', row.remove.title);
     syncParameterControls(row);
     showError(row);
   });

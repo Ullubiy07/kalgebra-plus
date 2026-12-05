@@ -714,11 +714,36 @@ int main(int argc, char **argv)
     if (count() != 1) {
         return fail("the final row must not be removable");
     }
+    put(onlyId, QStringLiteral("x^2"));
+    if (!wait([&] {
+            return model->rowCount() == 1;
+        })) {
+        return fail("the last row must still accept a formula before clearing it");
+    }
     js(ref(onlyId) + QStringLiteral(".remove.click()"));
+    if (!wait([&] {
+            return count() == 1 && model->rowCount() == 0
+                && js(ref(onlyId) + QStringLiteral(".field.value")).toString().isEmpty();
+        })) {
+        return fail("the last 2D cross must clear its formula and graph while retaining the row");
+    }
+    put(onlyId, QStringLiteral("a=1"));
+    if (!wait([&] {
+            return js(ref(onlyId) + QStringLiteral(".state.parameter?.name")).toString() == QStringLiteral("a");
+        })) {
+        return fail("a sole parameter row must be available for clearing");
+    }
+    js(ref(onlyId) + QStringLiteral(".remove.click()"));
+    if (!wait([&] {
+            return count() == 1 && !js(ref(onlyId) + QStringLiteral(".state.parameter != null")).toBool()
+                && js(ref(onlyId) + QStringLiteral(".field.value")).toString().isEmpty();
+        })) {
+        return fail("clearing a sole parameter row must remove its definition and retain an empty field");
+    }
     list->remove(onlyId);
     settle();
-    if (count() != 1 || !js(ref(onlyId) + QStringLiteral(".remove.disabled")).toBool()) {
-        return fail("neither the delete button nor a direct bridge call may remove the final row");
+    if (count() != 1 || js(ref(onlyId) + QStringLiteral(".remove.disabled")).toBool()) {
+        return fail("the final 2D row must retain an enabled clear cross and never be deleted");
     }
     // Import and externally remove a graph: no stale IDs or lost final row.
     auto request = Analitza::PlotsFactory::self()->requestPlot(
