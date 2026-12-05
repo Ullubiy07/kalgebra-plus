@@ -2,17 +2,23 @@
 +++ b/analitzawidgets/plotsview2d.cpp
 @@ -26,0 +27 @@
 +#include <QTabWidget>
-@@ -31,0 +33 @@
+@@ -31,0 +33,3 @@
 +#include <QNativeGestureEvent>
-@@ -49 +51 @@
++#include <QSet>
++#include <QFontMetricsF>
+@@ -34,0 +39 @@
++#include <analitzaplot/planecurve.h>
+@@ -35,0 +41 @@
++#include <limits>
+@@ -49 +55 @@
 -    this->setCursor(Qt::CrossCursor);
 +    this->setCursor(Qt::OpenHandCursor);
-@@ -56 +58 @@
+@@ -56 +62 @@
 -    defViewport = QRectF(QPointF(-10.0, 10.0), QSizeF(20.0, -20.0));
 +    defViewport = QRectF(QPointF(-8.75, 8.75), QSizeF(17.5, -17.5));
-@@ -64,0 +67 @@
+@@ -64,0 +71 @@
 +    setShowMinorGrid(true);
-@@ -67,0 +71,11 @@
+@@ -67,0 +75,11 @@
 +
 +    if (qEnvironmentVariableIsSet("KALGEBRA_START_2D")) {
 +        if (auto *tabs = qobject_cast<QTabWidget *>(parent)) {
@@ -24,19 +30,29 @@
 +            });
 +        }
 +    }
-@@ -76,2 +90,6 @@
+@@ -76,2 +94,14 @@
 -        if (buffer.isNull() || buffer.size()!=size())
 -            buffer = QPixmap(size());
++        if (m_hasTrace) {
++            QPointF point;
++            if (std::isfinite(nearestTracePoint(m_traceIndex, toWidget(m_tracePoint), point))) {
++                m_tracePoint = point;
++            } else {
++                m_hasTrace = false;
++            }
++        }
 +        const qreal dpr = devicePixelRatioF();
 +        const QSize pixelSize = (QSizeF(size()) * dpr).toSize();
 +        if (buffer.isNull() || buffer.size() != pixelSize || buffer.devicePixelRatioF() != dpr) {
 +            buffer = QPixmap(pixelSize);
 +            buffer.setDevicePixelRatio(dpr);
 +        }
-@@ -92 +110 @@
+@@ -85,0 +116 @@
++    paintTrace(p);
+@@ -92 +123 @@
 -    if(!m_readonly && mode==None) {
-+    if(!m_readonly && mode==None && !qEnvironmentVariableIsSet("KALGEBRA_HIDE_GUIDES")) {
-@@ -159,0 +178,16 @@
++    if(!m_readonly && !m_hasTrace && mode==None && !qEnvironmentVariableIsSet("KALGEBRA_HIDE_GUIDES")) {
+@@ -159,0 +191,16 @@
 +bool PlotsView2D::event(QEvent *event)
 +{
 +    if (event->type() == QEvent::NativeGesture) {
@@ -53,7 +69,7 @@
 +    return QWidget::event(event);
 +}
 +
-@@ -162,7 +196,10 @@
+@@ -162,7 +209,147 @@
 -    QRectF viewport=currentViewport();
 -    int steps = e->angleDelta().y()/(8*15);
 -    qreal d = (-0.03*steps) + 1;
@@ -71,7 +87,153 @@
 +        scaleViewport(factor, e->position().toPoint());
 +    }
 +    e->accept();
-@@ -175,3 +212,5 @@
++}
++
++PlaneCurve *PlotsView2D::traceCurve(const QModelIndex &index) const
++{
++    if (!index.isValid() || index.model() != model()) {
++        return nullptr;
++    }
++    auto *curve = dynamic_cast<PlaneCurve *>(index.data(PlotsModel::PlotRole).value<PlotItem *>());
++    return curve && curve->isVisible() ? curve : nullptr;
++}
++
++qreal PlotsView2D::nearestTracePoint(const QModelIndex &index, const QPointF &position, QPointF &point) const
++{
++    qreal nearest = std::numeric_limits<qreal>::infinity();
++    const auto *curve = traceCurve(index);
++    if (!curve) {
++        return nearest;
++    }
++    const auto &points = curve->points();
++    const auto jumps = curve->jumps();
++    const QSet<int> breaks(jumps.begin(), jumps.end());
++    auto consider = [&](const QPointF &candidate) {
++        const qreal distance = QLineF(toWidget(candidate), position).length();
++        if (std::isfinite(candidate.x()) && std::isfinite(candidate.y()) && distance < nearest) {
++            nearest = distance;
++            point = candidate;
++        }
++    };
++    for (int i = 0; i < points.size(); ++i) {
++        consider(points[i]);
++        if (i == 0 || breaks.contains(i)) {
++            continue;
++        }
++        // Project onto the same segments that are actually painted. Never join
++        // samples across a domain gap, or evaluate an undefined cursor position.
++        const QPointF start = toWidget(points[i - 1]);
++        const QPointF delta = toWidget(points[i]) - start;
++        const qreal length = std::hypot(delta.x(), delta.y());
++        if (!std::isfinite(length) || length == 0) {
++            continue;
++        }
++        const QPointF direction = delta / length;
++        const qreal fraction = qBound(qreal(0), QPointF::dotProduct(position - start, direction) / length, qreal(1));
++        consider(points[i - 1] * (1 - fraction) + points[i] * fraction);
++    }
++    return nearest;
++}
++
++bool PlotsView2D::startTrace(const QPointF &position)
++{
++    if (!model()) {
++        return false;
++    }
++    // Grabbing the existing dot must retain its curve at an intersection.
++    if (m_hasTrace && traceCurve(m_traceIndex) && QLineF(toWidget(m_tracePoint), position).length() < 8) {
++        moveTrace(position);
++        return true;
++    }
++    qreal nearest = 8; // Logical pixels: the hit area follows the display scale.
++    QModelIndex chosen;
++    QPointF chosenPoint;
++    for (int row = 0; row < model()->rowCount(); ++row) {
++        const auto index = model()->index(row, 0);
++        QPointF point;
++        const qreal distance = nearestTracePoint(index, position, point);
++        if (distance < nearest) {
++            nearest = distance;
++            chosen = index;
++            chosenPoint = point;
++        }
++    }
++    if (!chosen.isValid()) {
++        return false;
++    }
++    m_traceIndex = chosen;
++    m_tracePoint = chosenPoint;
++    m_hasTrace = true;
++    if (m_selection) {
++        m_selection->setCurrentIndex(chosen, QItemSelectionModel::ClearAndSelect);
++    }
++    moveTrace(position);
++    forceRepaint();
++    return true;
++}
++
++void PlotsView2D::moveTrace(const QPointF &position)
++{
++    QPointF point;
++    if (std::isfinite(nearestTracePoint(m_traceIndex, position, point))) {
++        m_tracePoint = point;
++        sendStatus(QStringLiteral("x=%1 y=%2").arg(point.x(), 0, 'g', 8).arg(point.y(), 0, 'g', 8));
++        update();
++    } else {
++        clearTrace();
++    }
++}
++
++void PlotsView2D::clearTrace()
++{
++    if (!m_hasTrace) {
++        return;
++    }
++    if (m_selection && m_selection->currentIndex() == m_traceIndex) {
++        m_selection->clearCurrentIndex();
++    }
++    m_hasTrace = false;
++    m_traceIndex = QPersistentModelIndex();
++    forceRepaint();
++}
++
++void PlotsView2D::paintTrace(QPainter &painter)
++{
++    const auto *curve = m_hasTrace ? traceCurve(m_traceIndex) : nullptr;
++    const QPointF position = toWidget(m_tracePoint);
++    if (!curve || !QRectF(rect()).contains(position)) {
++        return;
++    }
++    painter.save();
++    painter.setRenderHint(QPainter::Antialiasing, true);
++    painter.setPen(QPen(backgroundColor(), 2));
++    painter.setBrush(curve->color());
++    painter.drawEllipse(position, 5, 5);
++
++    const QString text = QStringLiteral("(%1; %2)").arg(m_tracePoint.x(), 0, 'g', 5).arg(m_tracePoint.y(), 0, 'g', 5);
++    const QFontMetricsF metrics(painter.font());
++    const qreal bubbleWidth = qMin(qreal(QWidget::width() - 4), metrics.horizontalAdvance(text) + 14);
++    const qreal bubbleHeight = metrics.height() + 10;
++    const qreal left = qBound(qreal(2), position.x() + 12, QWidget::width() - bubbleWidth - 2);
++    const qreal top = qBound(qreal(2), position.y() - bubbleHeight - 10, QWidget::height() - bubbleHeight - 2);
++    const QRectF bubble(left, top, bubbleWidth, bubbleHeight);
++    painter.setPen(QPen(palette().color(QPalette::Mid), 1));
++    painter.setBrush(backgroundColor());
++    painter.drawRoundedRect(bubble, 4, 4);
++    painter.setPen(palette().color(QPalette::Text));
++    painter.drawText(
++        bubble.adjusted(7, 0, -7, 0), Qt::AlignCenter, metrics.elidedText(text, Qt::ElideRight, bubbleWidth - 14));
++    painter.restore();
+@@ -172,0 +360,8 @@
++    if (!m_readonly && e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier
++        && startTrace(e->position())) {
++        mode = Trace;
++        setFocus(Qt::MouseFocusReason);
++        setCursor(Qt::ClosedHandCursor);
++        e->accept();
++        return;
++    }
+@@ -175,3 +370,5 @@
 -        ant = toViewport(e->pos());
 -        this->setCursor(QCursor(Qt::PointingHandCursor));
 -        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && e->modifiers()&Qt::ControlModifier))
@@ -80,15 +242,30 @@
 +        m_panUnitsPerPixel = QPointF(currentViewport().width() / QWidget::width(),
 +                                    currentViewport().height() / QWidget::height());
 +        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && !(e->modifiers()&Qt::ControlModifier)))
-@@ -180,0 +220 @@
+@@ -180,0 +378 @@
 +        this->setCursor(mode == Pan ? Qt::ClosedHandCursor : Qt::CrossCursor);
-@@ -189 +229 @@
+@@ -185,0 +384,10 @@
++    if (mode == Trace) {
++        moveTrace(e->position());
++        mode = None;
++        setCursor(Qt::PointingHandCursor);
++        e->accept();
++        return;
++    }
++    if (mode == Pan && e->button() == Qt::LeftButton && QLineF(m_panStart, e->position()).length() < 3) {
++        clearTrace();
++    }
+@@ -189 +397 @@
 -        this->setCursor(Qt::CrossCursor);
 +        this->setCursor(Qt::OpenHandCursor);
-@@ -218 +258 @@
+@@ -218 +426 @@
 -    this->repaint();
 +    update();
-@@ -223,0 +264,10 @@
+@@ -223,0 +432,20 @@
++    if (!m_readonly && mode == Trace) {
++        moveTrace(e->position());
++        return;
++    }
 +    if (!m_readonly && mode == Pan) {
 +        // Anchor to the press position, retaining fractional Wayland coordinates.
 +        // Incremental integer deltas lose precision at fractional display scales.
@@ -98,32 +275,72 @@
 +        setViewport(m_panViewport.translated(offset));
 +        return;
 +    }
++    if (m_hasTrace && mode == None && e->buttons() == Qt::NoButton) {
++        QPointF point;
++        const qreal distance = nearestTracePoint(m_traceIndex, e->position(), point);
++        setCursor(distance < 8 ? Qt::PointingHandCursor : Qt::OpenHandCursor);
++        return;
++    }
 +
-@@ -227,5 +277 @@
+@@ -227,5 +455 @@
 -    if(!m_readonly && mode==Pan && ant != toViewport(e->pos())){
 -        moveViewport(e->pos() - press);
 -        
 -        press = e->pos();
 -    } else if(e->buttons()&Qt::LeftButton) {
 +    if(e->buttons()&Qt::LeftButton) {
-@@ -241 +287 @@
+@@ -241 +465 @@
 -    this->repaint();
 +    update();
-@@ -276 +322,2 @@
+@@ -245,0 +470,7 @@
++    if (e->key() == Qt::Key_Escape && m_hasTrace) {
++        clearTrace();
++        mode = None;
++        setCursor(Qt::OpenHandCursor);
++        e->accept();
++        return;
++    }
+@@ -276 +507,2 @@
 -        buffer = QPixmap(ev->size());
 +        buffer = QPixmap((QSizeF(ev->size()) * devicePixelRatioF()).toSize());
 +        buffer.setDevicePixelRatio(devicePixelRatioF());
-@@ -319 +366 @@
+@@ -313,0 +546,2 @@
++    m_traceIndex = QPersistentModelIndex();
++    m_hasTrace = false;
+@@ -319 +553 @@
 -    setCursor(ro ? Qt::ArrowCursor : Qt::CrossCursor);
 +    setCursor(ro ? Qt::ArrowCursor : Qt::OpenHandCursor);
+@@ -338,0 +573,3 @@
++    if (m_hasTrace && m_traceIndex.isValid()) {
++        return m_traceIndex.row();
++    }
 --- a/analitzawidgets/plotsview2d.h
 +++ b/analitzawidgets/plotsview2d.h
-@@ -87 +87 @@
+@@ -32,0 +33 @@
++#include <QPersistentModelIndex>
+@@ -40,0 +42 @@
++class PlaneCurve;
+@@ -87 +89 @@
 -    void forceRepaint() override { valid=false; repaint(); }
 +    void forceRepaint() override { valid=false; update(); }
-@@ -152,0 +153 @@
+@@ -139 +141,2 @@
+-        Selection   /**< There is a rectangle delimiting a region, for zooming. */
++        Selection,  /**< There is a rectangle delimiting a region, for zooming. */
++        Trace       /**< A point follows the selected curve. */
+@@ -144,0 +148,6 @@
++    PlaneCurve *traceCurve(const QModelIndex &index) const;
++    qreal nearestTracePoint(const QModelIndex &index, const QPointF &position, QPointF &point) const;
++    bool startTrace(const QPointF &position);
++    void moveTrace(const QPointF &position);
++    void clearTrace();
++    void paintTrace(QPainter &painter);
+@@ -150,0 +160,3 @@
++    QPersistentModelIndex m_traceIndex;
++    QPointF m_tracePoint;
++    bool m_hasTrace = false;
+@@ -152,0 +165 @@
 +    bool event(QEvent *event) override;
-@@ -165 +166,3 @@
+@@ -165 +178,3 @@
 -    QPointF ant;
 +    QPointF m_panStart;
 +    QPointF m_panUnitsPerPixel;

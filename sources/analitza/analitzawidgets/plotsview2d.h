@@ -30,6 +30,7 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QModelIndex>
+#include <QPersistentModelIndex>
 
 #include "analitzawidgets_export.h"
 #include <analitzaplot/plotter2d.h>
@@ -38,6 +39,7 @@ class QItemSelectionModel;
 
 namespace Analitza
 {
+class PlaneCurve;
 
 /**
  * \class PlotsView2D
@@ -136,18 +138,28 @@ private:
     enum GraphMode {
         None=0,     /**< Normal behaviour */
         Pan,        /**< Panning, translates the viewport. */
-        Selection   /**< There is a rectangle delimiting a region, for zooming. */
+        Selection,  /**< There is a rectangle delimiting a region, for zooming. */
+        Trace       /**< A point follows the selected curve. */
     };
     
 private:
     void viewportChanged() override;
     int currentFunction() const override;
+    PlaneCurve *traceCurve(const QModelIndex &index) const;
+    qreal nearestTracePoint(const QModelIndex &index, const QPointF &position, QPointF &point) const;
+    bool startTrace(const QPointF &position);
+    void moveTrace(const QPointF &position);
+    void clearTrace();
+    void paintTrace(QPainter &painter);
     
     //painting
     QPixmap buffer;
     bool valid;
     QPointF mark;
     QPoint cursorPos;
+    QPersistentModelIndex m_traceIndex;
+    QPointF m_tracePoint;
+    bool m_hasTrace = false;
     
     //events
     bool event(QEvent *event) override;
