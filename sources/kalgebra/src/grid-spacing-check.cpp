@@ -251,6 +251,28 @@ int main(int argc, char **argv)
                     return fail("grid and axis brightness must stay constant during fractional-pixel panning");
                 }
             }
+            for (bool vertical : { true, false }) {
+                const QPointF baseline = view.toWidget(vertical ? QPointF(1, 0.37) : QPointF(0.37, 1)) * dpr;
+                const QPointF crossing = view.toWidget(vertical ? QPointF(1, 0.2) : QPointF(0.2, 1)) * dpr;
+                int strokeOffset = -5;
+                for (int offset = -4; offset <= 4; ++offset) {
+                    const QPoint pixel = baseline.toPoint() + (vertical ? QPoint(offset, 0) : QPoint(0, offset));
+                    if (image.pixelColor(pixel) == majorColor) {
+                        strokeOffset = offset;
+                        break;
+                    }
+                }
+                if (strokeOffset == -5) {
+                    return fail("major stroke is missing before the crossing");
+                }
+                for (int along = -4; along <= 4; ++along) {
+                    const QPoint pixel
+                        = crossing.toPoint() + (vertical ? QPoint(strokeOffset, along) : QPoint(along, strokeOffset));
+                    if (image.pixelColor(pixel) != majorColor) {
+                        return fail("minor lines must not cut dark notches into major lines at intersections");
+                    }
+                }
+            }
         }
     }
     puts("PASS: grid lines retain their physical pixel width while panning at 100%, 125%, 150% and 200%");

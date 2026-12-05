@@ -673,118 +673,74 @@ void Plotter2D::drawCircles(QPainter* painter, const GridInfo& gridinfo, GridSty
     //END draw ticks
 }
 
-void Plotter2D::drawSquares(QPainter* painter, const GridInfo& gridinfo, GridStyle gridStyle) const
+void Plotter2D::drawSquares(QPainter *painter, const GridInfo &gridinfo, GridStyle gridStyle) const
 {
     painter->setRenderHint(QPainter::Antialiasing, false);
-    
-    const QPen gridPen = gridLinePen(m_gridColor, painter);
-    const QPen subGridPen = gridLinePen(computeSubGridColor(), painter);
-    const QPen gridPenBold = gridLinePen(m_gridColor, painter, 2);
-    const QPen subGridPenBold = gridLinePen(computeSubGridColor(), painter, 2);
-    
-    const unsigned short nsubinc = gridinfo.subinc; // count for draw sub intervals
-    const bool drawminor = m_showMinorGrid || m_showMinorTicks;
-    const double inc = drawminor? gridinfo.inc/nsubinc : gridinfo.inc; // if show minor, then inc with sub intervals
-    
-    for (int n = gridinfo.nxiniticks, i = 0; n < gridinfo.nxendticks; ++n, ++i)
-    {
-        if (n == 0) continue;
-        
-        const double x = n*inc;
-        const QPointF p = toWidget(QPointF(x, 0.));
-        
-        if (m_showGrid && gridStyle == Crosses)
-        {
-            const double crossside = 5;
-            const double centx = p.x();
-
-            for (int j = gridinfo.nyiniticks, k = 0; j < gridinfo.nyendticks; ++j, ++k)
-            {
-                if (j == 0) continue;
-
-                const double y = j*inc;
-                const QPointF py = toWidget(QPointF(0., y));
-                const double centy = py.y();
-                
-                if (((i % nsubinc == 0) && (k % nsubinc == 0)) || !drawminor) // intervals
-                {
-                    painter->setPen(gridPenBold);
-                    painter->drawLine(QPointF(centx-crossside, centy), QPointF(centx+crossside, centy)); // horizontal
-                    painter->drawLine(QPointF(centx, centy-crossside), QPointF(centx, centy+crossside)); // vertical
-                }
-                else if (m_showMinorGrid)// sub intervals
-                {
-                    painter->setPen(subGridPenBold);
-                    painter->drawLine(QPointF(centx-crossside, centy), QPointF(centx+crossside, centy)); // horizontal
-                    painter->drawLine(QPointF(centx, centy-crossside), QPointF(centx, centy+crossside)); // vertical
-                }
+    const bool drawMinor = m_showMinorGrid || m_showMinorTicks;
+    const int subdivisions = gridinfo.subinc;
+    const double increment = drawMinor ? gridinfo.inc / subdivisions : gridinfo.inc;
+    auto isMajor = [&](int index) {
+        return !drawMinor || index % subdivisions == 0;
+    };
+    auto drawLines = [&](bool horizontal, bool major) {
+        if ((!major && !m_showMinorGrid)
+            || (gridStyle != Squares && gridStyle != (horizontal ? HorizontalLines : VerticalLines))) {
+            return;
+        }
+        painter->setPen(gridLinePen(major ? m_gridColor : computeSubGridColor(), painter));
+        const int start = horizontal ? gridinfo.nyiniticks : gridinfo.nxiniticks;
+        const int end = horizontal ? gridinfo.nyendticks : gridinfo.nxendticks;
+        for (int index = start; index < end; ++index) {
+            if (index == 0 || isMajor(index) != major) {
+                continue;
+            }
+            const QPointF point = toWidget(horizontal ? QPointF(0, index * increment) : QPointF(index * increment, 0));
+            if (horizontal) {
+                painter->drawLine(QPointF(0, point.y()), QPointF(width(), point.y()));
+            } else {
+                painter->drawLine(QPointF(point.x(), 0), QPointF(point.x(), height()));
             }
         }
-        
-        if ((i % nsubinc == 0) || !drawminor) // intervals
-        {
-            if (m_showGrid && (gridStyle == Squares || gridStyle == VerticalLines))
-            {
-                painter->setPen(gridPen);
-                painter->drawLine(QPointF(p.x(), height()), QPointF(p.x(), 0.));
+    };
+    if (m_showGrid) {
+        // Both directions of the minor grid must be behind every major line.
+        // Painting by direction lets a dark minor line overwrite a bright one.
+        for (bool major : { false, true }) {
+            if (gridStyle != Crosses) {
+                drawLines(false, major);
+                drawLines(true, major);
+                continue;
             }
-            
-            if ((m_showTicks & Qt::Horizontal))
-            {
-                painter->setPen(gridLinePen(QPalette().text().color(), painter));
-                painter->drawLine(p, p+QPointF(0.,-3.));
+            if (!major && !m_showMinorGrid) {
+                continue;
             }
-        }
-        else // sub intervals
-        {
-            if (m_showGrid && m_showMinorGrid && (gridStyle == Squares || gridStyle == VerticalLines))
-            {
-                painter->setPen(subGridPen);
-                painter->drawLine(QPointF(p.x(), height()), QPointF(p.x(), 0.));
-            }
-            
-            if ((m_showTicks & Qt::Horizontal) && m_showMinorTicks)
-            {
-                painter->setPen(gridLinePen(QPalette().text().color(), painter));
-                painter->drawLine(p, p+QPointF(0.,-3.));
+            painter->setPen(gridLinePen(major ? m_gridColor : computeSubGridColor(), painter, 2));
+            for (int x = gridinfo.nxiniticks; x < gridinfo.nxendticks; ++x) {
+                for (int y = gridinfo.nyiniticks; y < gridinfo.nyendticks; ++y) {
+                    if (x == 0 || y == 0 || (isMajor(x) && isMajor(y)) != major) {
+                        continue;
+                    }
+                    const QPointF point = toWidget(QPointF(x * increment, y * increment));
+                    painter->drawLine(point - QPointF(5, 0), point + QPointF(5, 0));
+                    painter->drawLine(point - QPointF(0, 5), point + QPointF(0, 5));
+                }
             }
         }
     }
-    
-    for (int j = gridinfo.nyiniticks, i = 0; j < gridinfo.nyendticks; ++j, ++i)
-    {
-        if (j == 0) continue;
-        
-        const double y = j*inc;
-        const QPointF p = toWidget(QPointF(0., y));
-        
-        if ((i % nsubinc == 0) || !drawminor) // intervals
-        {
-            if (m_showGrid && (gridStyle == Squares || gridStyle == HorizontalLines))
-            {
-                painter->setPen(gridPen);
-                painter->drawLine(QPointF(0., p.y()), QPointF(width(), p.y()));
-            }
-            
-            if ((m_showTicks & Qt::Horizontal))
-            {
-                painter->setPen(gridLinePen(QPalette().text().color(), painter));
-                painter->drawLine(p, p+QPointF(3.,0.));
-            }
+    // Tick marks belong above both grid layers.
+    painter->setPen(gridLinePen(QPalette().text().color(), painter));
+    for (bool horizontal : { false, true }) {
+        if (!(m_showTicks & (horizontal ? Qt::Horizontal : Qt::Vertical))) {
+            continue;
         }
-        else // sub intervals
-        {
-            if (m_showGrid && m_showMinorGrid && (gridStyle == Squares || gridStyle == HorizontalLines))
-            {
-                painter->setPen(subGridPen);
-                painter->drawLine(QPointF(0., p.y()), QPointF(width(), p.y()));
+        const int start = horizontal ? gridinfo.nxiniticks : gridinfo.nyiniticks;
+        const int end = horizontal ? gridinfo.nxendticks : gridinfo.nyendticks;
+        for (int index = start; index < end; ++index) {
+            if (index == 0 || (!isMajor(index) && !m_showMinorTicks)) {
+                continue;
             }
-            
-            if ((m_showTicks & Qt::Horizontal) && m_showMinorTicks)
-            {
-                painter->setPen(gridLinePen(QPalette().text().color(), painter));
-                painter->drawLine(p, p+QPointF(3.,0.));
-            }
+            const QPointF point = toWidget(horizontal ? QPointF(index * increment, 0) : QPointF(0, index * increment));
+            painter->drawLine(point, point + (horizontal ? QPointF(0, -3) : QPointF(3, 0)));
         }
     }
 }
