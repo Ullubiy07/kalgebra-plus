@@ -22,6 +22,7 @@
 #include "dictionary.h"
 #include "functionedit.h"
 #include "formulalist.h"
+#include "graphtabstyle.h"
 #include "plotparameters.h"
 #include "varedit.h"
 #include "variablesdelegate.h"
@@ -59,6 +60,7 @@
 #include <QRandomGenerator>
 #include <QStatusBar>
 #include <QTableView>
+#include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -138,10 +140,7 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     m_tabs = new QTabWidget;
     m_tabs->setObjectName(QStringLiteral("graph_tabs"));
-    m_tabs->setStyleSheet(QStringLiteral(
-        "QTabWidget#graph_tabs::pane { border: 0; }"
-        "QTabWidget#graph_tabs > QTabBar::tab { border: 0; background: transparent; padding: 6px 10px; }"
-        "QTabWidget#graph_tabs > QTabBar::tab:selected { background: palette(midlight); }"));
+    m_tabs->tabBar()->setStyle(new GraphTabStyle(m_tabs->tabBar()));
     setCentralWidget(m_tabs);
 
     setStatusBar(new QStatusBar(this));
