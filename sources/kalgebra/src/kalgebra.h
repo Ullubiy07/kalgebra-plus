@@ -59,6 +59,11 @@ public:
 private:
     QLabel *m_status;
     QTabWidget *m_tabs;
+    bool m_graphFullScreen = false;
+    bool m_menuBeforeFullScreen = false;
+    bool m_statusBeforeFullScreen = true;
+    int m_tabBeforeFullScreen = 0;
+    QList<QDockWidget *> m_docksBeforeFullScreen;
 
     // consoleeWidget
     QMenu *c_menu;

@@ -49,6 +49,8 @@ if(KALGEBRA_LOCAL_UI_TEST)
     add_executable(kalgebra-grid-check ${local_sources} grid-check.cpp)
     get_target_property(local_libraries kalgebra LINK_LIBRARIES)
     target_link_libraries(kalgebra-grid-check PRIVATE ${local_libraries})
+    add_executable(kalgebra-fullscreen-check ${local_sources} fullscreen-check.cpp)
+    target_link_libraries(kalgebra-fullscreen-check PRIVATE ${local_libraries})
 endif()
 
 install(DIRECTORY formula-assets/ DESTINATION ${KDE_INSTALL_DATADIR}/kalgebra/formula)

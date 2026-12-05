@@ -714,6 +714,11 @@ void KAlgebra::tabChanged(int n)
     default:
         break;
     }
+    if (m_graphFullScreen) {
+        c_dock_vars->hide();
+        b_dock_funcs->hide();
+        d_dock->hide();
+    }
     changeStatusBar(i18nc("@info:status", "Ready"));
 }
 
@@ -778,16 +783,40 @@ void KAlgebra::dictionaryFilterChanged(const QString &)
 
 void KAlgebra::fullScreen(bool isFull)
 {
+    if (m_graphFullScreen == isFull) {
+        return;
+    }
+    m_graphFullScreen = isFull;
     m_tabs->setDocumentMode(isFull);
     m_tabs->setTabEnabled(3, !isFull);
+    const QList<QDockWidget *> docks { c_dock_vars, b_dock_funcs, d_dock };
     if (isFull) {
-        hide();
-        m_tabs->setParent(nullptr);
-        setCentralWidget(nullptr);
-        m_tabs->showFullScreen();
+        m_menuBeforeFullScreen = menuBar()->isVisible();
+        m_statusBeforeFullScreen = statusBar()->isVisible();
+        m_tabBeforeFullScreen = m_tabs->currentIndex();
+        m_docksBeforeFullScreen.clear();
+        for (auto *dock : docks) {
+            if (dock->isVisible()) {
+                m_docksBeforeFullScreen.append(dock);
+            }
+            dock->hide();
+        }
+        menuBar()->hide();
+        statusBar()->hide();
+        // Reparenting the tabs destroys the 3D widget's OpenGL context. Keep
+        // the widget tree intact and fullscreen the existing native window.
+        KToggleFullScreenAction::setFullScreen(this, true);
     } else {
-        setCentralWidget(m_tabs);
-        show();
+        KToggleFullScreenAction::setFullScreen(this, false);
+        menuBar()->setVisible(m_menuBeforeFullScreen);
+        statusBar()->setVisible(m_statusBeforeFullScreen);
+        if (m_tabs->currentIndex() == m_tabBeforeFullScreen) {
+            for (auto *dock : docks) {
+                dock->setVisible(m_docksBeforeFullScreen.contains(dock));
+            }
+        } else {
+            tabChanged(m_tabs->currentIndex());
+        }
     }
 }
 
