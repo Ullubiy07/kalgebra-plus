@@ -16,6 +16,7 @@ public:
     Q_INVOKABLE void resized(int height);
     Q_INVOKABLE void navigate(int direction);
     Q_INVOKABLE void contentChanged(bool hasContent);
+    Q_INVOKABLE void removeEmptyRow();
 Q_SIGNALS:
     void sourceChanged(const QString &source);
 
@@ -59,6 +60,7 @@ Q_SIGNALS:
     void sizeChanged();
     void navigationRequested(int direction);
     void contentChanged(bool hasContent);
+    void emptyRowRemovalRequested();
 
 private:
     QWebEngineView *m_view;

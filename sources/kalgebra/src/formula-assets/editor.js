@@ -46,6 +46,14 @@ field.addEventListener('keydown', event => {
 });
 field.addEventListener('keydown', event => {
   if (document.body.classList.contains('compact') && bridge && !event.altKey && !event.ctrlKey &&
+      !event.metaKey && !event.shiftKey && event.key === 'Backspace' && !field.value.trim()) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    bridge.contentChanged(false);
+    bridge.removeEmptyRow();
+    return;
+  }
+  if (document.body.classList.contains('compact') && bridge && !event.altKey && !event.ctrlKey &&
       !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
     event.preventDefault();
     event.stopImmediatePropagation();

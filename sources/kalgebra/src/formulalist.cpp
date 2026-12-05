@@ -62,6 +62,7 @@ public:
         updateColorButton();
 
         auto *textModeAction = optionsMenu->addAction(i18n("Text"));
+        textModeAction->setObjectName(QStringLiteral("row_text_mode"));
         textModeAction->setCheckable(true);
         rangeAction = optionsMenu->addAction(i18n("Range"));
         rangeAction->setCheckable(true);
@@ -99,7 +100,7 @@ public:
         connect(textEditor, &QPlainTextEdit::textChanged, this, [this] {
             if (inputModes->currentIndex() == 1) {
                 expressionText = textEditor->toPlainText();
-                colorButton->setVisible(!expressionText.trimmed().isEmpty());
+                setHasContent(!expressionText.trimmed().isEmpty());
                 updateTimer->start();
             }
         });
@@ -182,11 +183,14 @@ public:
         });
         connect(formulaEditor, &FormulaInput::contentChanged, this, [this](bool hasContent) {
             if (inputModes->currentIndex() == 0) {
-                colorButton->setVisible(hasContent);
+                setHasContent(hasContent);
             }
         });
         connect(formulaEditor, &FormulaInput::navigationRequested, this, [this](int direction) {
             list->focusAdjacentRow(this, direction);
+        });
+        connect(formulaEditor, &FormulaInput::emptyRowRemovalRequested, this, [this] {
+            list->removeEmptyRow(this);
         });
     }
 
@@ -232,6 +236,12 @@ public:
         }
         return result;
     }
+    void setHasContent(bool filled)
+    {
+        hasContent = filled;
+        colorButton->setVisible(filled);
+    }
+
     void updateColorButton()
     {
         colorButton->setStyleSheet(
@@ -241,6 +251,7 @@ public:
     }
     FormulaList *list;
     QString plotName, expressionText;
+    bool hasContent = false;
     QColor color;
     QAction *visibilityAction, *rangeAction;
     QPushButton *colorButton;
@@ -330,6 +341,9 @@ FormulaList::FormulaList(
         syncRowsFromModel();
     });
     syncRowsFromModel();
+    if (m_rows.isEmpty()) {
+        appendEmptyRow();
+    }
 }
 
 void FormulaList::appendEmptyRow()
@@ -383,6 +397,7 @@ void FormulaList::syncRowsFromModel()
         const QString expressionText = plot->expression().toString();
         if (row->expressionText != expressionText) {
             row->expressionText = expressionText;
+            row->setHasContent(!expressionText.trimmed().isEmpty());
             row->formulaEditor->setExpression(expressionText);
             if (row->inputModes->currentIndex() == 1) {
                 row->textEditor->setText(expressionText);
@@ -392,17 +407,6 @@ void FormulaList::syncRowsFromModel()
         row->updateColorButton();
         row->visibilityAction->setChecked(plot->isVisible());
     }
-    // Keep the unused input at the bottom, including after console/advanced additions.
-    for (auto *row : QList<FormulaRow *>(m_rows)) {
-        if (row->plotName.isEmpty() && row->expressionText.isEmpty()) {
-            m_rowsLayout->removeWidget(row);
-            m_rowsLayout->insertWidget(m_rowsLayout->count() - 1, row);
-            m_rows.removeOne(row);
-            m_rows.append(row);
-            return;
-        }
-    }
-    appendEmptyRow();
 }
 
 void FormulaList::updatePlotForRow(FormulaRow *row)
@@ -411,9 +415,6 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         return;
     }
     QScopedValueRollback<bool> guard(m_updatingModel, true);
-    if (row == m_rows.last() && !row->expressionText.trimmed().isEmpty()) {
-        appendEmptyRow();
-    }
     row->errorLabel->hide();
     const auto index = m_plotModel->indexForName(row->plotName);
     if (row->expressionText.trimmed().isEmpty()) {
@@ -424,17 +425,6 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
             m_plotModel->removeRow(index.row());
         }
         row->plotName.clear();
-        for (auto *other : QList<FormulaRow *>(m_rows)) {
-            if (other != row && other->plotName.isEmpty() && other->expressionText.isEmpty()) {
-                m_rows.removeOne(other);
-                m_rowsLayout->removeWidget(other);
-                other->deleteLater();
-            }
-        }
-        m_rows.removeOne(row);
-        m_rows.append(row);
-        m_rowsLayout->removeWidget(row);
-        m_rowsLayout->insertWidget(m_rowsLayout->count() - 1, row);
         return;
     }
     if (row->inputModes->currentIndex() == 0 && !row->formulaEditor->isValid()) {
@@ -511,6 +501,30 @@ void FormulaList::refresh()
     }
 }
 
+void FormulaList::removeEmptyRow(FormulaRow *row)
+{
+    if (row->hasContent) {
+        return;
+    }
+
+    const int index = m_rows.indexOf(row);
+    if (index < 0) {
+        return;
+    }
+
+    QPointer<FormulaRow> neighbour;
+    if (index > 0) {
+        neighbour = m_rows[index - 1];
+    } else if (m_rows.size() > 1) {
+        neighbour = m_rows[1];
+    }
+
+    removeRow(row);
+    if (neighbour) {
+        focusAdjacentRow(neighbour, 0);
+    }
+}
+
 bool FormulaList::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::FocusIn) {
@@ -522,6 +536,14 @@ bool FormulaList::eventFilter(QObject *watched, QEvent *event)
     }
     if (event->type() == QEvent::KeyPress) {
         auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::NoModifier && key->key() == Qt::Key_Backspace) {
+            for (auto *row : m_rows) {
+                if (row->textEditor == watched && row->textEditor->toPlainText().trimmed().isEmpty()) {
+                    removeEmptyRow(row);
+                    return true;
+                }
+            }
+        }
         if (key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
             for (auto *row : m_rows) {
                 if (row->textEditor == watched) {
@@ -545,6 +567,9 @@ void FormulaList::focusAdjacentRow(FormulaRow *row, int direction)
         return;
     }
     if (next == m_rows.size()) {
+        if (!row->hasContent) {
+            return;
+        }
         appendEmptyRow();
     }
     auto *target = m_rows[next];

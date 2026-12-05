@@ -53,6 +53,11 @@ void FormulaBridge::contentChanged(bool hasContent)
     Q_EMIT m_owner->contentChanged(hasContent);
 }
 
+void FormulaBridge::removeEmptyRow()
+{
+    Q_EMIT m_owner->emptyRowRemovalRequested();
+}
+
 FormulaInput::FormulaInput(QWidget *parent, bool compact)
     : QWidget(parent)
     , m_compact(compact)

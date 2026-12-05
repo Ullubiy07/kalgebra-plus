@@ -255,6 +255,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     connect(b_funced, &FunctionEdit::accept, this, &KAlgebra::new_func);
     connect(b_funced, &FunctionEdit::removeEditingPlot, this, &KAlgebra::remove_func);
     b_tools->addTab(b_funced, QIcon::fromTheme(QStringLiteral("list-add")), i18n("&Add"));
+    b_tools->setTabVisible(b_tools->indexOf(b_funced), false);
 
     QTableView *b_varsView = new QTableView(b_tools);
     b_varsModel = new Analitza::VariablesModel(b_funced->variables());
@@ -279,7 +280,6 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     connect(b_varsModel, &QAbstractItemModel::dataChanged, this, &KAlgebra::valueChanged);
     connect(b_funcs, &QAbstractItemView::doubleClicked, this, &KAlgebra::edit_func);
-    connect(b_tools, &QTabWidget::currentChanged, this, &KAlgebra::functools);
     connect(m_graph2d, &Analitza::PlotsView2D::status, this, &KAlgebra::changeStatusBar);
     connect(m_graph2d, SIGNAL(viewportChanged(QRectF)), b_viewport, SLOT(setViewport(QRectF)));
     connect(b_viewport, SIGNAL(viewportChange(QRectF)), m_graph2d, SLOT(changeViewport(QRectF)));

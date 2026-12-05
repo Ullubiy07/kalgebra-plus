@@ -26,6 +26,7 @@ private:
     void syncRowsFromModel();
     void updatePlotForRow(FormulaRow *row);
     void removeRow(FormulaRow *row);
+    void removeEmptyRow(FormulaRow *row);
     Analitza::PlotsModel *m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
     QVBoxLayout *m_rowsLayout;

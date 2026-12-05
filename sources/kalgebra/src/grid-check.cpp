@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -122,15 +123,22 @@ int main(int argc, char **argv)
     puts("PASS: From/To restrict actual curve samples; reversed and invalid bounds disable OK");
     auto *list = window.findChild<FormulaList *>(QStringLiteral("formula_list"));
     auto *model = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
+    auto fail = [](const char *message) {
+        std::fprintf(stderr, "FAIL: %s\n", message);
+        return 1;
+    };
     if (!list || !model) {
-        return 16;
+        return fail("inline list or plot model is missing");
     }
     for (auto *tab : window.findChildren<QTabWidget *>()) {
         if (tab->indexOf(list) >= 0 && tab->currentWidget() != list) {
-            return 35;
+            return fail("List must open by default");
+        }
+        const int legacyIndex = tab->indexOf(window.findChild<FunctionEdit *>());
+        if (legacyIndex >= 0 && tab->isTabVisible(legacyIndex)) {
+            return fail("legacy Add tab must be hidden");
         }
     }
-    app.processEvents();
     auto wait = [&](auto condition) {
         QElapsedTimer time;
         time.start();
@@ -141,219 +149,227 @@ int main(int argc, char **argv)
         }
         return condition();
     };
-    auto inputs = list->findChildren<FormulaInput *>();
-    if (inputs.size() != 1) {
-        return 17;
+    auto settle = [&] {
+        QElapsedTimer time;
+        time.start();
+        wait([&] {
+            return time.elapsed() > 200;
+        });
+    };
+    auto inputs = [&] {
+        return list->findChildren<FormulaInput *>();
+    };
+    auto rowWidget = [](FormulaInput *input) {
+        return input->parentWidget()->parentWidget();
+    };
+    auto pageFor = [](FormulaInput *input) {
+        return input->findChild<QWebEngineView *>()->page();
+    };
+    auto key = [&](FormulaInput *input, const QString &name) {
+        pageFor(input)->runJavaScript(QStringLiteral(
+            "field.dispatchEvent(new KeyboardEvent('keydown',{key:'%1',code:'%1',bubbles:true,cancelable:true}));")
+                .arg(name));
+    };
+    auto *add = list->findChild<QToolButton *>(QStringLiteral("add_formula_row"));
+    if (!add || inputs().size() != 1) {
+        return fail("startup must provide one initial input and an Add button");
     }
-    inputs.first()->setExpression(QStringLiteral("x"));
+    auto *first = inputs().first();
+    first->setExpression(QStringLiteral("x"));
     if (!wait([&] {
-            return model->rowCount() == 1 && list->findChildren<FormulaInput *>().size() == 2;
-        })) {
-        return 18;
+            return model->rowCount() == 1;
+        })
+        || inputs().size() != 1) {
+        return fail("editing must update the graph without appending an empty row");
     }
-    inputs.first()->setExpression(QStringLiteral("x^2"));
+    first->setExpression(QStringLiteral("x^2"));
     if (!wait([&] {
             return model->index(0, 1).data().toString().contains(QLatin1Char('^'));
         })) {
-        return 19;
+        return fail("editing must update the existing graph");
     }
     const auto previous = model->index(0, 1).data().toString();
-    inputs.first()->inputChanged(QString(), QStringLiteral("Incomplete formula"));
+    first->inputChanged(QString(), QStringLiteral("Incomplete formula"));
     app.processEvents();
     if (model->index(0, 1).data().toString() != previous) {
-        return 20;
+        return fail("invalid input must preserve the last valid graph");
     }
-    inputs.first()->setExpression(QString());
+    first->setExpression(QString());
     if (!wait([&] {
-            return model->rowCount() == 0 && list->findChildren<FormulaInput *>().size() == 1;
-        })) {
-        return 21;
+            return model->rowCount() == 0;
+        })
+        || inputs().size() != 1) {
+        return fail("clearing a formula must preserve its empty row");
     }
-    puts("PASS: inline formulas update the model, append one empty row, retain the last valid graph on errors and "
-         "remove cleared graphs");
+    add->click();
+    add->click();
+    if (!wait([&] {
+            return inputs().size() == 3 && inputs()[1]->isReady() && inputs()[2]->isReady();
+        })) {
+        return fail("manually added empty rows must load and remain in the list");
+    }
+    auto *middle = inputs()[1];
+    auto *last = inputs()[2];
+    first->setExpression(QStringLiteral("x"));
+    if (!wait([&] {
+            return model->rowCount() == 1;
+        })) {
+        return fail("formula did not reach the model");
+    }
+    first->setExpression(QString());
+    if (!wait([&] {
+            return model->rowCount() == 0;
+        })) {
+        return fail("clearing did not remove the graph");
+    }
+    settle();
+    if (inputs().size() != 3 || inputs()[0] != first || inputs()[1] != middle || inputs()[2] != last) {
+        return fail("clearing must not remove or reorder other empty rows");
+    }
+    key(last, QStringLiteral("ArrowDown"));
+    settle();
+    if (inputs().size() != 3) {
+        return fail("Down on the last empty row must not append another row");
+    }
+    last->setExpression(QStringLiteral("x"));
+    if (!wait([&] {
+            return model->rowCount() == 1;
+        })) {
+        return fail("last row did not become a graph");
+    }
+    auto *functions = list->findChild<QComboBox *>(QStringLiteral("shared_functions"));
+    if (!functions) {
+        return fail("shared toolbar is missing");
+    }
+    last->focusEditor();
+    bool selected = false;
+    pageFor(last)->runJavaScript(QStringLiteral("field.executeCommand('selectAll');"), [&](const QVariant &) {
+        selected = true;
+    });
+    if (!wait([&] {
+            return selected;
+        })) {
+        return fail("could not select the active formula");
+    }
+    functions->setCurrentIndex(functions->findText(QStringLiteral("cos")));
+    QMetaObject::invokeMethod(functions, "activated", Qt::DirectConnection, Q_ARG(int, functions->currentIndex()));
+    if (!wait([&] {
+            return model->index(0, 1).data().toString().contains(QStringLiteral("cos"));
+        })
+        || inputs().size() != 3 || model->rowCount() != 1) {
+        return fail("shared controls must edit only the active row and preserve empty inputs");
+    }
+    bool compactChecked = false, compactValid = false;
+    pageFor(last)->runJavaScript(
+        QStringLiteral(
+            "document.body.classList.contains('compact') && getComputedStyle(document.querySelector('.tools')).display "
+            "=== 'none' && !document.querySelector('.examples')"),
+        [&](const QVariant &value) {
+            compactChecked = true;
+            compactValid = value.toBool();
+        });
+    if (!wait([&] {
+            return compactChecked;
+        })
+        || !compactValid || last->height() > 125) {
+        return fail("inline input must keep its compact layout");
+    }
+    key(last, QStringLiteral("ArrowDown"));
+    if (!wait([&] {
+            return inputs().size() == 4 && inputs().last()->isReady();
+        })) {
+        return fail("Down on the last filled row must create one new input");
+    }
+    auto *created = inputs().last();
+    settle();
+    bool focusChecked = false, focusValid = false;
+    pageFor(last)->runJavaScript(QStringLiteral("!field.hasFocus()"), [&](const QVariant &value) {
+        focusChecked = true;
+        focusValid = value.toBool();
+    });
+    if (!wait([&] {
+            return focusChecked;
+        })
+        || !focusValid) {
+        return fail("previous row must lose its caret after navigation");
+    }
+    auto *circle = rowWidget(created)->findChild<QPushButton *>(QStringLiteral("row_color"));
+    if (!circle || !circle->isHidden()) {
+        return fail("empty input must have no color circle");
+    }
+    key(created, QStringLiteral("Backspace"));
+    if (!wait([&] {
+            return inputs().size() == 3;
+        })
+        || inputs().last() != last || model->rowCount() != 1) {
+        return fail("Backspace must delete only its empty row and preserve graphs");
+    }
+    settle();
+    focusChecked = false;
+    pageFor(last)->runJavaScript(QStringLiteral("field.hasFocus()"), [&](const QVariant &value) {
+        focusChecked = true;
+        focusValid = value.toBool();
+    });
+    if (!wait([&] {
+            return focusChecked;
+        })
+        || !focusValid) {
+        return fail("Backspace must return focus to the previous input");
+    }
+    key(first, QStringLiteral("Backspace"));
+    if (!wait([&] {
+            return inputs().size() == 2;
+        })
+        || inputs().first() != middle) {
+        return fail("Backspace on the first empty row must preserve the following row");
+    }
+    auto *textMode = rowWidget(middle)->findChild<QAction *>(QStringLiteral("row_text_mode"));
+    if (!textMode) {
+        return fail("Text mode action is missing");
+    }
+    textMode->setChecked(true);
+    auto *plainEditor = rowWidget(middle)->findChild<Analitza::ExpressionEdit *>();
+    QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+    QApplication::sendEvent(plainEditor, &backspace);
+    if (!wait([&] {
+            return inputs().size() == 1;
+        })
+        || inputs().first() != last) {
+        return fail("Backspace must remove empty native Text inputs too");
+    }
+    last->setExpression(QString());
+    if (!wait([&] {
+            return model->rowCount() == 0;
+        })) {
+        return fail("last graph did not clear");
+    }
+    key(last, QStringLiteral("Backspace"));
+    if (!wait([&] {
+            return inputs().isEmpty();
+        })) {
+        return fail("deleting the only empty row must leave no replacement");
+    }
+    add->click();
+    if (!wait([&] {
+            return inputs().size() == 1 && inputs().first()->isReady();
+        })) {
+        return fail("Add must restore an input after deleting all rows");
+    }
     editor.setName(QStringLiteral("external"));
     from->setText(QStringLiteral("0"));
     to->setText(QStringLiteral("2"));
     model->addPlot(editor.createFunction());
     auto *imported = list->findChild<QWidget *>(QStringLiteral("formula_row_external"));
-    if (!imported) {
-        return 22;
+    if (!imported || inputs().size() != 2) {
+        return fail("external plot sync must preserve manually created empty rows");
     }
     auto *range = imported->findChild<QAction *>(QStringLiteral("row_range"));
     auto *upper = imported->findChild<QLineEdit *>(QStringLiteral("row_to"));
     if (!range || !range->isChecked() || !upper || upper->text() != QStringLiteral("2")) {
-        return 23;
+        return fail("external graph must keep its interval");
     }
-    puts("PASS: externally added functions retain their range in inline rows");
-    inputs = list->findChildren<FormulaInput *>();
-    if (inputs.size() != 2 || !wait([&] {
-            return inputs[0]->isReady() && inputs[1]->isReady();
-        })) {
-        return 24;
-    }
-    auto *functions = list->findChild<QComboBox *>(QStringLiteral("shared_functions"));
-    if (!functions) {
-        return 25;
-    }
-    QString first, second;
-    QObject::connect(inputs[0], &FormulaInput::expressionEdited, [&](const QString &s) {
-        first = s;
-    });
-    QObject::connect(inputs[1], &FormulaInput::expressionEdited, [&](const QString &s) {
-        second = s;
-    });
-    inputs[0]->setExpression(QStringLiteral("x"));
-    inputs[1]->setExpression(QStringLiteral("x^2"));
-    if (!wait([&] {
-            return first == QStringLiteral("x") && second == QStringLiteral("(x^2)");
-        })) {
-        return 26;
-    }
-    const auto other = second;
-    auto *page = inputs[0]->findChild<QWebEngineView *>()->page();
-    bool focused = false;
-    QObject::connect(inputs[0], &FormulaInput::focused, [&] {
-        focused = true;
-    });
-    inputs[0]->focusEditor();
-    bool selected = false;
-    page->runJavaScript(QStringLiteral("field.focus();field.executeCommand('selectAll');"), [&](const QVariant &) {
-        selected = true;
-    });
-    if (!wait([&] {
-            return focused && selected;
-        })) {
-        return 27;
-    }
-    functions->setCurrentIndex(functions->findText(QStringLiteral("sin")));
-    QMetaObject::invokeMethod(functions, "activated", Qt::DirectConnection, Q_ARG(int, functions->currentIndex()));
-    if (!wait([&] {
-            return first == QStringLiteral("sin(x)");
-        })
-        || second != other) {
-        std::fprintf(stderr, "TOOLBAR: first=%s second=%s before=%s\n", qPrintable(first), qPrintable(second),
-            qPrintable(other));
-        return 28;
-    }
-    window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
-    if (inputs[0]->height() > 125) {
-        return 29;
-    }
-    bool compactChecked = false, compactValid = false;
-    page->runJavaScript(QStringLiteral("document.body.classList.contains('compact') && "
-                                       "getComputedStyle(document.querySelector('.tools')).display==='none' && "
-                                       "!document.querySelector('.examples')"),
-        [&](const QVariant &result) {
-            compactValid = result.toBool();
-            compactChecked = true;
-        });
-    if (!wait([&] {
-            return compactChecked;
-        })
-        || !compactValid) {
-        return 30;
-    }
-    window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
-    puts("PASS: compact rows hide local tools/examples, fit their content and shared tools target the focused formula "
-         "only");
-    if (!wait([&] {
-            return model->rowCount() == 2 && list->findChildren<FormulaInput *>().size() == 3;
-        })) {
-        return 36;
-    }
-    inputs = list->findChildren<FormulaInput *>();
-    auto *last = inputs.last();
-    if (!wait([&] {
-            return last->isReady();
-        })) {
-        return 37;
-    }
-    const int count = inputs.size();
-    auto key = [&](FormulaInput *input, const QString &name) {
-        input->findChild<QWebEngineView *>()->page()->runJavaScript(
-            QStringLiteral("field.dispatchEvent(new KeyboardEvent('keydown',{key:'%1',bubbles:true,cancelable:true}));")
-                .arg(name));
-    };
-    key(last, QStringLiteral("ArrowDown"));
-    if (!wait([&] {
-            return list->findChildren<FormulaInput *>().size() == count + 1;
-        })) {
-        return 31;
-    }
-    auto *created = list->findChildren<FormulaInput *>().last();
-    if (!wait([&] {
-            return created->isReady();
-        })) {
-        return 32;
-    }
-    bool wentUp = false;
-    QObject::connect(last, &FormulaInput::focused, [&] {
-        wentUp = true;
-    });
-    key(created, QStringLiteral("ArrowUp"));
-    if (!wait([&] {
-            return wentUp;
-        })) {
-        return 33;
-    }
-    bool wentDown = false;
-    QObject::connect(created, &FormulaInput::focused, [&] {
-        wentDown = true;
-    });
-    key(last, QStringLiteral("ArrowDown"));
-    if (!wait([&] {
-            return wentDown;
-        })
-        || list->findChildren<FormulaInput *>().size() != count + 1) {
-        return 34;
-    }
-    puts("PASS: arrows navigate between formula rows and Down appends a row only at the end");
-    QElapsedTimer settle;
-    settle.start();
-    wait([&] {
-        return settle.elapsed() > 150;
-    });
-    bool oldChecked = false, newChecked = false, oldBlurred = false, newFocused = false;
-    last->findChild<QWebEngineView *>()->page()->runJavaScript(
-        QStringLiteral("!field.hasFocus()"), [&](const QVariant &v) {
-            oldBlurred = v.toBool();
-            oldChecked = true;
-        });
-    created->findChild<QWebEngineView *>()->page()->runJavaScript(
-        QStringLiteral("field.hasFocus()"), [&](const QVariant &v) {
-            newFocused = v.toBool();
-            newChecked = true;
-        });
-    if (!wait([&] {
-            return oldChecked && newChecked;
-        })
-        || !oldBlurred || !newFocused) {
-        std::fprintf(stderr, "FOCUS: oldBlurred=%d newFocused=%d\n", oldBlurred, newFocused);
-        return 38;
-    }
-    auto *createdRow = created->parentWidget()->parentWidget();
-    auto *circle = createdRow->findChild<QPushButton *>(QStringLiteral("row_color"));
-    auto *erase = createdRow->findChild<QAction *>(QStringLiteral("row_remove"));
-    if (!circle || !circle->isHidden() || !erase) {
-        return 39;
-    }
-    erase->trigger();
-    if (!wait([&] {
-            return list->findChildren<FormulaInput *>().size() == count;
-        })) {
-        return 40;
-    }
-    auto *add = list->findChild<QToolButton *>(QStringLiteral("add_formula_row"));
-    if (!add) {
-        return 41;
-    }
-    add->click();
-    if (!wait([&] {
-            return list->findChildren<FormulaInput *>().size() == count + 1;
-        })) {
-        return 42;
-    }
-    puts("PASS: only the current field keeps focus, empty rows hide their color circle, deletion creates no "
-         "replacement and + restores an input");
+    puts("PASS: empty rows persist, Down appends only after filled inputs, Backspace removes only its empty row, focus "
+         "returns to a neighbour and Add restores an empty list");
+    puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");
     return 0;
 }
