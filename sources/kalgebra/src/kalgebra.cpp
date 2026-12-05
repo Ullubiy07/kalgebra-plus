@@ -24,6 +24,7 @@
 #include "functionedit.h"
 #include "formulalist.h"
 #include "graphtabstyle.h"
+#include "graphfileicon.h"
 #include "plotparameters.h"
 #include "varedit.h"
 #include "variablesdelegate.h"
@@ -151,13 +152,36 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     QMenu *g_menu = menuBar()->addMenu(i18n("Session"));
     g_menu->addAction(KStandardAction::openNew(this, SLOT(newInstance()), this));
+    auto *openGraphAction = g_menu->addAction(QIcon(new GraphFileIcon(false)), i18n("Open Graph…"), this, &KAlgebra::openGraph);
+    openGraphAction->setShortcut(QKeySequence::Open);
+    openGraphAction->setObjectName(QStringLiteral("open_graph_action"));
+    addAction(openGraphAction);
+    auto *saveGraphAction = g_menu->addAction(QIcon(new GraphFileIcon(true)), i18n("Save Graph"), this, [this] { saveCurrentGraph(); });
+    saveGraphAction->setShortcut(QKeySequence::Save);
+    saveGraphAction->setObjectName(QStringLiteral("save_graph_action"));
+    addAction(saveGraphAction);
+    auto *saveAsAction = g_menu->addAction(i18n("Save Graph As…"), this, [this] { saveCurrentGraph(true); });
+    saveAsAction->setShortcut(QKeySequence::SaveAs);
+    addAction(saveAsAction);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [saveGraphAction, saveAsAction](int index) {
+        saveGraphAction->setEnabled(index == 1 || index == 2);
+        saveAsAction->setEnabled(index == 1 || index == 2);
+    });
     g_menu->addAction(fullScreenAction);
     g_menu->addSeparator();
     g_menu->addAction(KStandardAction::quit(this, SLOT(close()), this));
 
-    QToolButton *fullScreenButton = new QToolButton(this);
-    fullScreenButton->setDefaultAction(fullScreenAction);
-    m_tabs->setCornerWidget(fullScreenButton);
+    auto *corner = new QWidget(m_tabs);
+    auto *cornerLayout = new QHBoxLayout(corner);
+    cornerLayout->setContentsMargins(0, 0, 0, 0);
+    cornerLayout->setSpacing(2);
+    for (auto *action : { openGraphAction, saveGraphAction, static_cast<QAction *>(fullScreenAction) }) {
+        auto *button = new QToolButton(corner);
+        button->setDefaultAction(action);
+        button->setObjectName(action == fullScreenAction ? QStringLiteral("graph_fullscreen_button") : action->objectName());
+        cornerLayout->addWidget(button);
+    }
+    m_tabs->setCornerWidget(corner);
 
     m_status = new QLabel(this);
     statusBar()->insertWidget(0, m_status);
@@ -216,7 +240,7 @@ KAlgebra::KAlgebra(QWidget *parent)
                       Qt::CTRL | Qt::Key_G,
                       this,
                       &KAlgebra::saveScript);
-    c_menu->addAction(QIcon::fromTheme(QStringLiteral("document-save")), i18nc("@item:inmenu", "&Export Log..."), QKeySequence::Save, this, &KAlgebra::saveLog);
+    c_menu->addAction(QIcon::fromTheme(QStringLiteral("document-save")), i18nc("@item:inmenu", "&Export Log..."), QKeySequence(), this, &KAlgebra::saveLog);
     c_menu->addSeparator();
     c_menu->addAction(i18nc("@item:inmenu", "&Insert ans..."), Qt::Key_F3, this, &KAlgebra::insertAns);
     c_menu->addSeparator()->setText(i18n("Execution Mode"));
@@ -257,7 +281,8 @@ KAlgebra::KAlgebra(QWidget *parent)
     m_graph2d->setSelectionModel(b_funcs->selectionModel());
 
     b_funcs->hide();
-    b_tools->addTab(new FormulaList(b_funcsModel,c_varsModel->variables(),b_tools, FormulaList::Dimension::TwoD, m_plotParameters), i18n("List"));
+    auto *formulaList2d = new FormulaList(b_funcsModel, c_varsModel->variables(), b_tools, FormulaList::Dimension::TwoD, m_plotParameters);
+    b_tools->addTab(formulaList2d, i18n("List"));
 
     b_funced = new FunctionEdit(b_tools);
     b_funced->setVariables(c_varsModel->variables());
@@ -310,7 +335,9 @@ KAlgebra::KAlgebra(QWidget *parent)
         m_graph2d->setTicksShown(visible ? (Qt::Horizontal | Qt::Vertical) : Qt::Orientations{});
     });
     b_actions[1] = b_menu->addAction(i18n("&Keep Aspect Ratio"), this, &KAlgebra::toggleKeepAspect);
-    b_menu->addAction(KStandardAction::save(this, SLOT(saveGraph()), this));
+    b_actions[1]->setObjectName(QStringLiteral("keep_aspect"));
+    auto *exportGraph = b_menu->addAction(i18n("Export Image…"), this, &KAlgebra::saveGraph);
+    exportGraph->setIcon(QIcon::fromTheme(QStringLiteral("document-export")));
     b_menu->addSeparator();
     b_menu->addAction(KStandardAction::zoomIn(m_graph2d, SLOT(zoomIn()), this));
     b_menu->addAction(KStandardAction::zoomOut(m_graph2d, SLOT(zoomOut()), this));
@@ -325,6 +352,11 @@ KAlgebra::KAlgebra(QWidget *parent)
     m_graph2d->setContextMenuPolicy(Qt::ActionsContextMenu);
     m_graph2d->addActions(b_menu->actions());
 
+    const QList<int> resolutions { 416, 832, 1664, 3328 };
+    for (int i = 0; i < resolutions.size(); ++i) {
+        b_actions[i + 2]->setObjectName(QStringLiteral("resolution_%1").arg(resolutions[i]));
+        b_actions[i + 2]->setData(resolutions[i]);
+    }
     QActionGroup *res = new QActionGroup(b_menu);
     res->addAction(b_actions[2]);
     res->addAction(b_actions[3]);
@@ -601,19 +633,23 @@ void KAlgebra::insertAns()
 
 void KAlgebra::set_res_low()
 {
-    b_funcsModel->setResolution(416);
+    m_resolution2d = 416;
+    b_funcsModel->setResolution(m_resolution2d);
 }
 void KAlgebra::set_res_std()
 {
-    b_funcsModel->setResolution(832);
+    m_resolution2d = 832;
+    b_funcsModel->setResolution(m_resolution2d);
 }
 void KAlgebra::set_res_fine()
 {
-    b_funcsModel->setResolution(1664);
+    m_resolution2d = 1664;
+    b_funcsModel->setResolution(m_resolution2d);
 }
 void KAlgebra::set_res_vfine()
 {
-    b_funcsModel->setResolution(3328);
+    m_resolution2d = 3328;
+    b_funcsModel->setResolution(m_resolution2d);
 }
 
 void KAlgebra::new_func3d()
@@ -713,11 +749,7 @@ void KAlgebra::tabChanged(int n)
         //             b_add->setFocus();
         break;
     case 2:
-        if (!m_formulaList3d) {
-            m_formulaList3d = new FormulaList(t_model3d, c_varsModel->variables(), m_graphTools,
-                FormulaList::Dimension::ThreeD, m_plotParameters);
-            m_graphTools->addWidget(m_formulaList3d);
-        }
+        graphEditor(3);
         m_graphTools->setCurrentWidget(m_formulaList3d);
         b_dock_funcs->show();
         b_dock_funcs->raise();

@@ -16,6 +16,7 @@ target_sources(kalgebra PRIVATE
     functionedit.cpp
     functionedit.h
     kalgebra.cpp
+    graphdocument.cpp
     kalgebra.h
     main.cpp
     varedit.cpp
@@ -40,6 +41,7 @@ target_link_libraries(kalgebra Qt6::WebChannel Qt::Widgets Qt::PrintSupport Qt::
 
 install(TARGETS kalgebra ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(PROGRAMS org.kde.kalgebra.desktop DESTINATION ${KDE_INSTALL_APPDIR} )
+install(FILES org.kde.kalgebra.Local.xml DESTINATION ${KDE_INSTALL_DATADIR}/mime/packages)
 install(FILES kalgebra.xml DESTINATION ${KDE_INSTALL_DATADIR}/katepart5/syntax )
 install(FILES org.kde.kalgebra.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 
@@ -51,6 +53,8 @@ if(KALGEBRA_LOCAL_UI_TEST)
     add_executable(kalgebra-grid-check ${local_sources} grid-check.cpp)
     get_target_property(local_libraries kalgebra LINK_LIBRARIES)
     target_link_libraries(kalgebra-grid-check PRIVATE ${local_libraries})
+    add_executable(kalgebra-graphfile-check ${local_sources} graphfile-check.cpp)
+    target_link_libraries(kalgebra-graphfile-check PRIVATE ${local_libraries})
     add_executable(kalgebra-grid-spacing-check grid-spacing-check.cpp)
     target_link_libraries(kalgebra-grid-spacing-check PRIVATE Qt::Widgets KF6::AnalitzaWidgets KF6::AnalitzaPlot)
     add_executable(kalgebra-trace-check trace-check.cpp)

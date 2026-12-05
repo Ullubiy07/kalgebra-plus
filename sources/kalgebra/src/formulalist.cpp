@@ -47,6 +47,7 @@ public:
     QString expressionText;
     QString parameterName;
     QString plotError;
+    QString savedLatex;
     QString from = QStringLiteral("0");
     QString to = QStringLiteral("2*pi");
     QColor color;
@@ -57,6 +58,7 @@ public:
     bool hasContent = false;
     bool visible = true;
     bool rangeEnabled = false;
+    bool filled = false;
 };
 
 FormulaList::FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables,
@@ -235,10 +237,10 @@ void FormulaList::publishRows()
         }
         rows.append(QJsonObject { { QStringLiteral("id"), row->id }, { QStringLiteral("source"), row->expressionText },
             { QStringLiteral("version"), row->sourceVersion }, { QStringLiteral("textMode"), row->textMode },
-            { QStringLiteral("color"), row->color.name() }, { QStringLiteral("visible"), row->visible },
-            { QStringLiteral("range"), row->rangeEnabled }, { QStringLiteral("from"), row->from },
-            { QStringLiteral("to"), row->to }, { QStringLiteral("error"), row->plotError },
-            { QStringLiteral("parameter"), parameter },
+            { QStringLiteral("latex"), row->savedLatex }, { QStringLiteral("color"), row->color.name() },
+            { QStringLiteral("visible"), row->visible }, { QStringLiteral("range"), row->rangeEnabled },
+            { QStringLiteral("from"), row->from }, { QStringLiteral("to"), row->to },
+            { QStringLiteral("error"), row->plotError }, { QStringLiteral("parameter"), parameter },
             { QStringLiteral("missing"), QJsonArray::fromStringList(missingParameters(row)) } });
     }
     run(QStringLiteral("sync"), { rows, m_controlsOnLeft });
@@ -361,6 +363,7 @@ void FormulaList::syncRowsFromModel()
             row->plotName = plot->name();
         }
         if (auto *curve = dynamic_cast<Analitza::FunctionGraph *>(plot)) {
+            row->filled = curve->tags().contains(QStringLiteral("kalgebra-plus:fill"));
             row->rangeEnabled = curve->hasIntervals();
             if (curve->hasIntervals() && !curve->parameters().isEmpty()) {
                 const auto interval = curve->interval(curve->parameters().first());
@@ -386,12 +389,126 @@ void FormulaList::syncRowsFromModel()
     publishRows();
 }
 
+void FormulaList::captureState(std::function<void(QJsonArray)> callback) const
+{
+    QJsonArray state;
+    for (auto *row : m_rows) {
+        QString fallback;
+        const auto index = m_plotModel->indexForName(row->plotName);
+        if (index.isValid()) {
+            fallback
+                = index.data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>()->expression().toString();
+        }
+        state.append(QJsonObject { { QStringLiteral("id"), row->id }, { QStringLiteral("source"), row->expressionText },
+            { QStringLiteral("textMode"), row->textMode }, { QStringLiteral("valid"), row->valid },
+            { QStringLiteral("hasContent"), row->hasContent }, { QStringLiteral("color"), row->color.name() },
+            { QStringLiteral("visible"), row->visible }, { QStringLiteral("range"), row->rangeEnabled },
+            { QStringLiteral("from"), row->from }, { QStringLiteral("to"), row->to },
+            { QStringLiteral("parameterName"), row->parameterName }, { QStringLiteral("fallback"), fallback },
+            { QStringLiteral("latex"), row->savedLatex }, { QStringLiteral("filled"), row->filled },
+            { QStringLiteral("plotError"), row->plotError } });
+    }
+    if (!m_ready) {
+        callback(state);
+        return;
+    }
+    QPointer<const FormulaList> guard(this);
+    m_view->page()->runJavaScript(QStringLiteral("window.formulaList.snapshot()"),
+        [guard, state, callback = std::move(callback)](const QVariant &value) mutable {
+            if (!guard) {
+                return;
+            }
+            const auto browserRows = QJsonArray::fromVariantList(value.toList());
+            for (int i = 0; i < state.size(); ++i) {
+                auto saved = state[i].toObject();
+                for (const auto &item : browserRows) {
+                    const auto browser = item.toObject();
+                    if (browser.value(QStringLiteral("id")) != saved.value(QStringLiteral("id"))) {
+                        continue;
+                    }
+                    for (const auto &key : { "source", "textMode", "valid", "hasContent", "latex" }) {
+                        saved[QLatin1String(key)] = browser.value(QLatin1String(key));
+                    }
+                }
+                state[i] = saved;
+            }
+            callback(state);
+        });
+}
+
+void FormulaList::restoreState(const QJsonArray &state)
+{
+    m_parameterRefresh->stop();
+    {
+        QScopedValueRollback<bool> guard(m_updatingModel, true);
+        qDeleteAll(m_rows);
+        m_rows.clear();
+        m_plotModel->clear();
+        for (const auto &item : state) {
+            const auto saved = item.toObject();
+            auto *row = appendEmptyRow();
+            row->expressionText = saved.value(QStringLiteral("source")).toString();
+            row->textMode = saved.value(QStringLiteral("textMode")).toBool(true);
+            row->hasContent
+                = saved.value(QStringLiteral("hasContent")).toBool(!row->expressionText.trimmed().isEmpty());
+            row->valid = saved.value(QStringLiteral("valid")).toBool(row->hasContent);
+            row->color = QColor(saved.value(QStringLiteral("color")).toString());
+            row->visible = saved.value(QStringLiteral("visible")).toBool(true);
+            row->rangeEnabled = saved.value(QStringLiteral("range")).toBool();
+            row->from = saved.value(QStringLiteral("from")).toString(QStringLiteral("0"));
+            row->to = saved.value(QStringLiteral("to")).toString(QStringLiteral("2*pi"));
+            row->parameterName = saved.value(QStringLiteral("parameterName")).toString();
+            row->savedLatex = saved.value(QStringLiteral("latex")).toString();
+            row->filled = saved.value(QStringLiteral("filled")).toBool();
+            ++row->sourceVersion;
+        }
+        if (m_rows.isEmpty()) {
+            appendEmptyRow();
+        }
+        m_activeId = m_rows.first()->id;
+    }
+    // All parameter rows must exist before updates can synchronize shared sliders.
+    const auto definitions = m_rows;
+    for (auto *row : definitions) {
+        if (!row->parameterName.isEmpty()) {
+            updatePlotForRow(row);
+        }
+    }
+    const auto restored = m_rows;
+    for (int i = 0; i < state.size(); ++i) {
+        auto *row = restored[i];
+        if (!row->parameterName.isEmpty()) {
+            continue;
+        }
+        const auto saved = state[i].toObject();
+        const auto source = row->expressionText;
+        const bool valid = row->valid;
+        const bool textMode = row->textMode;
+        const auto fallback = saved.value(QStringLiteral("fallback")).toString();
+        const auto savedError = saved.value(QStringLiteral("plotError")).toString();
+        if ((!valid || !savedError.isEmpty()) && !fallback.isEmpty()) {
+            row->expressionText = fallback;
+            row->valid = true;
+            row->textMode = true;
+        }
+        updatePlotForRow(row);
+        row->expressionText = source;
+        row->valid = valid;
+        row->textMode = textMode;
+        if (!savedError.isEmpty()) {
+            row->plotError = savedError;
+        }
+    }
+    publishRows();
+}
+
 void FormulaList::edit(const QString &id, const QString &expression, const QString &error, bool hasContent)
 {
     auto *row = findRow(id);
     if (!row) {
         return;
     }
+    row->savedLatex.clear();
     row->hasContent = hasContent;
     row->valid = error.isEmpty() && hasContent;
     if (error.isEmpty()) {
@@ -572,6 +689,18 @@ void FormulaList::options(const QString &id, int x, int y)
     connect(remove, &QAction::triggered, row, [this, row] {
         this->remove(row->id);
     });
+    if (m_dimension == Dimension::TwoD) {
+        auto *fill = menu->addAction(i18n("Fill"));
+        fill->setToolTip(i18n("Close the curve with a straight line and fill its interior."));
+        fill->setCheckable(true);
+        fill->setChecked(row->filled);
+        fill->setEnabled(row->parameterName.isEmpty());
+        connect(fill, &QAction::toggled, row, [this, row](bool checked) {
+            row->filled = checked;
+            updatePlotForRow(row);
+            publishRows();
+        });
+    }
     menu->popup(m_view->mapToGlobal(QPoint(x, y)));
 }
 
@@ -772,6 +901,9 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
         }
     }
     curve->setVisible(row->visible);
+    if (row->filled && m_dimension == Dimension::TwoD) {
+        curve->addTags({ QStringLiteral("kalgebra-plus:fill") });
+    }
     row->plotName = plotName;
     if (index.isValid()) {
         m_plotModel->updatePlot(index.row(), curve.release());

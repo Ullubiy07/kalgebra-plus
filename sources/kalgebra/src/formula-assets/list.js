@@ -303,12 +303,12 @@ container.addEventListener('drop', event => {
   clearDrag();
 });
 
-function applySource(row, source) {
+function applySource(row, source, latex) {
   row.text.value = source;
   row.inputError = '';
   try {
     row.field.setValue(
-        KAlgebraFormula.toLatex(source, formulaDimension), {silenceNotifications: true});
+        latex || KAlgebraFormula.toLatex(source, formulaDimension), {silenceNotifications: true});
   } catch (error) {
     // Imported expressions beyond the Formula subset remain editable in Text.
     row.state.textMode = true;
@@ -346,7 +346,7 @@ function sync(states, controlsOnLeft) {
     row.field.menuItems = [];
     if (row.version !== state.version || modeChanged) {
       row.version = state.version;
-      applySource(row, state.source);
+      applySource(row, state.source, state.latex);
       // A slider's formatted value is a display update, not another user edit.
       // Feeding it back would round the stored value and restart plot timers.
       if (!state.parameter)
@@ -389,6 +389,22 @@ function functionLatex(name) {
 
 window.formulaList = {
   sync,
+  snapshot() {
+    return [...rows.values()].map(row => {
+      const state = {
+        id: row.id, source: row.state.source, textMode: row.state.textMode,
+        hasContent: hasContent(row), latex: row.field.value, valid: false
+      };
+      try {
+        state.source = state.textMode ? row.text.value :
+          KAlgebraFormula.fromLatex(row.field.value, api.convertLatexToAsciiMath, formulaDimension);
+        state.valid = state.hasContent;
+      } catch (_) {
+        // Preserve the actual visual input and the last valid native expression.
+      }
+      return state;
+    });
+  },
   focus(id) {
     const row = rows.get(id);
     if (row)

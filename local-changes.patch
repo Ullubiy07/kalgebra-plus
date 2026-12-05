@@ -702,6 +702,204 @@
 -        r_lim=viewport.right();
 +        l_lim = qMin(viewport.top(), viewport.bottom());
 +        r_lim = qMax(viewport.top(), viewport.bottom());
+--- a/analitzaplot/private/backends/cartesiansurface.cpp
++++ b/analitzaplot/private/backends/cartesiansurface.cpp
+@@ -26,0 +27,2 @@
++#include <cmath>
++#include <limits>
+@@ -28,0 +31,14 @@
++
++namespace {
++double realSurfaceValue(const Expression &result)
++{
++    if (result.isCorrect() && result.isReal()) {
++        const auto value = result.toReal();
++        if (!value.isComplex() && std::isfinite(value.value())) {
++            return value.value();
++        }
++    }
++    return std::numeric_limits<double>::quiet_NaN();
++}
++}
++
+@@ -73 +89 @@
+-    return QVector3D(u,v,analyzer->calculateLambda().toReal().value());
++    return QVector3D(u,v,realSurfaceValue(analyzer->calculateLambda()));
+@@ -113 +129 @@
+-    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
++    return QVector3D(u,realSurfaceValue(analyzer->calculateLambda()),v);
+@@ -146 +162 @@
+-    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
++    return QVector3D(realSurfaceValue(analyzer->calculateLambda()), u, v);
+--- a/analitzaplot/private/abstractsurface.cpp
++++ b/analitzaplot/private/abstractsurface.cpp
+@@ -22,0 +23 @@
++#include <cmath>
+@@ -24,3 +25,3 @@
+-static const int MAXAROUND = 32;
+-static const int MAXSTRIP = 32;
+-static const int MAXALONG = 32;
++// A denser mesh keeps smooth lighting and curved silhouettes from looking faceted.
++static const int MAXAROUND = 64;
++static const int MAXALONG = 64;
+@@ -68 +69,8 @@
+-    QVector3D surface[MAXALONG][MAXAROUND];
++    SurfaceSample surface[MAXALONG][MAXAROUND];
++    for (int i = 0; i < usteps; ++i) {
++        for (int j = 0; j < vsteps; ++j) {
++            const double u = umin + (umax - umin) * i / (usteps - 1);
++            const double v = vmin + (vmax - vmin) * j / (vsteps - 1);
++            surface[i][j] = sampleAt(u, v);
++        }
++    }
+@@ -70,5 +78,6 @@
+-    for ( int i=0; i<usteps; i++ )
+-        for ( int j=0; j<vsteps; j++ )
+-        {
+-            float u = (umin+((umax-umin)/(float)(usteps-1))*(float)(i));
+-            float v = (vmin+((vmax-vmin)/(float)(vsteps-1))*(float)(j));
++    for (int i = 0; i < usteps - 1; ++i) {
++        for (int j = 0; j < vsteps - 1; ++j) {
++            createClippedFace(surface[i][j], surface[i + 1][j], surface[i][j + 1]);
++            createClippedFace(surface[i + 1][j], surface[i + 1][j + 1], surface[i][j + 1]);
++        }
++    }
+@@ -76,7 +84,0 @@
+-            surface[i][j] = fromParametricArgs(u,v);
+-        }
+-
+-    for (int i = 0; i < usteps -1; i++ )
+-        for ( int j=0; j<vsteps-1; j++ )
+-            doQuad(1, 1, surface[i][j], surface[i+1][j], surface[i][j+1], surface[i+1][j+1]);
+-        
+@@ -86 +88 @@
+-void AbstractSurface::doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
++AbstractSurface::SurfaceSample AbstractSurface::sampleAt(double u, double v)
+@@ -88,20 +90,3 @@
+-    for (int i=0; i<m; i++)
+-    {
+-        const QVector3D A((p0.x()*(float)(m-i) + p1.x()*(float)i)/(float)m,
+-                          (p0.y()*(float)(m-i) + p1.y()*(float)i)/(float)m,
+-                          (p0.z()*(float)(m-i) + p1.z()*(float)i)/(float)m);
+-        
+-        const QVector3D B((p0.x()*(float)(m-i-1) + p1.x()*(float)(i+1))/(float)m,
+-                          (p0.y()*(float)(m-i-1) + p1.y()*(float)(i+1))/(float)m,
+-                          (p0.z()*(float)(m-i-1) + p1.z()*(float)(i+1))/(float)m);
+-
+-        const QVector3D C((p2.x()*(float)(m-i)   + p3.x()*(float)i)/(float)m,
+-                          (p2.y()*(float)(m-i)   + p3.y()*(float)i)/(float)m,
+-                          (p2.z()*(float)(m-i)   + p3.z()*(float)i)/(float)m);
+-
+-        const QVector3D D((p2.x()*(float)(m-i-1) + p3.x()*(float)(i+1))/(float)m,
+-                          (p2.y()*(float)(m-i-1) + p3.y()*(float)(i+1))/(float)m,
+-                          (p2.z()*(float)(m-i-1) + p3.z()*(float)(i+1))/(float)m);
+-        
+-        doStrip(n, A, B, C, D);
+-    }
++    const auto point = fromParametricArgs(u, v);
++    const bool valid = std::isfinite(point.x()) && std::isfinite(point.y()) && std::isfinite(point.z());
++    return { u, v, point, valid };
+@@ -110 +95 @@
+-void AbstractSurface::doStrip(int n, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
++AbstractSurface::SurfaceSample AbstractSurface::boundarySample(SurfaceSample inside, SurfaceSample outside)
+@@ -112,2 +97,17 @@
+-    QVector3D buffer[3];
+-    QVector3D theStrip[MAXSTRIP][2];
++    // Refine only edges crossing the real domain. Keeping the last valid sample
++    // lets independently drawn halves meet without extending outside the domain.
++    for (int i = 0; i < 40; ++i) {
++        const double u = (inside.u + outside.u) / 2;
++        const double v = (inside.v + outside.v) / 2;
++        if ((u == inside.u && v == inside.v) || (u == outside.u && v == outside.v)) {
++            break;
++        }
++        const auto middle = sampleAt(u, v);
++        if (middle.valid) {
++            inside = middle;
++        } else {
++            outside = middle;
++        }
++    }
++    return inside;
++}
+@@ -115,5 +115,10 @@
+-    for (int i=0; i<=n; i++)
+-    {
+-        const QVector3D A((p0.x()*(float)(n-i) + p2.x()*(float)i)/(float)n,
+-                          (p0.y()*(float)(n-i) + p2.y()*(float)i)/(float)n,
+-                          (p0.z()*(float)(n-i) + p2.z()*(float)i)/(float)n);
++void AbstractSurface::createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c)
++{
++    if (a.valid && b.valid && c.valid) {
++        QVector3D face[] = { a.point, b.point, c.point };
++        createFace(face);
++        return;
++    }
++    if (!a.valid && !b.valid && !c.valid) {
++        return;
++    }
+@@ -121,6 +126,13 @@
+-        const QVector3D B((p1.x()*(float)(n-i) + p3.x()*(float)i)/(float)n,
+-                          (p1.y()*(float)(n-i) + p3.y()*(float)i)/(float)n,
+-                          (p1.z()*(float)(n-i) + p3.z()*(float)i)/(float)n);
+-
+-        theStrip[i][0] = A;
+-        theStrip[i][1] = B;
++    const SurfaceSample corners[] = { a, b, c };
++    QVector3D polygon[4];
++    int count = 0;
++    for (int i = 0; i < 3; ++i) {
++        const auto &previous = corners[(i + 2) % 3];
++        const auto &current = corners[i];
++        if (previous.valid != current.valid) {
++            polygon[count++] = current.valid ? boundarySample(current, previous).point
++                                             : boundarySample(previous, current).point;
++        }
++        if (current.valid) {
++            polygon[count++] = current.point;
++        }
+@@ -128,11 +140,4 @@
+-    
+-    buffer[0] = theStrip[0][0];
+-    buffer[1] = theStrip[0][1];
+-    for (int i=1; i<=n; i++)
+-        for (int j=0; j<2; j++)
+-        {
+-            buffer[2] = theStrip[i][j];
+-            createFace(buffer);
+-            buffer[0] = buffer[1];
+-            buffer[1] = buffer[2];
+-        }
++    for (int i = 1; i + 1 < count; ++i) {
++        QVector3D face[] = { polygon[0], polygon[i], polygon[i + 1] };
++        createFace(face);
++    }
+@@ -142,0 +148,7 @@
++    // Undefined/complex samples leave a gap, never a fabricated plane.
++    for (int i = 0; i < 3; ++i) {
++        const auto &point = buffer[i];
++        if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(point.z())) {
++            return;
++        }
++    }
+--- a/analitzaplot/private/abstractsurface.h
++++ b/analitzaplot/private/abstractsurface.h
+@@ -23,0 +24 @@
++#include <QVector3D>
+@@ -49,0 +51,10 @@
++
++    struct SurfaceSample {
++        double u;
++        double v;
++        QVector3D point;
++        bool valid;
++    };
++    SurfaceSample sampleAt(double u, double v);
++    SurfaceSample boundarySample(SurfaceSample inside, SurfaceSample outside);
++    void createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c);
+@@ -51,2 +61,0 @@
+-    void doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3);
+-    void doStrip(int n, const QVector3D &p0,  const QVector3D &p1, const QVector3D &p2, const QVector3D &p3);
 --- a/analitzaplot/plotter2d.cpp
 +++ b/analitzaplot/plotter2d.cpp
 @@ -119,20 +119,7 @@
@@ -1069,204 +1267,28 @@
 +            }
 +            const QPointF point = toWidget(horizontal ? QPointF(index * increment, 0) : QPointF(0, index * increment));
 +            painter->drawLine(point, point + (horizontal ? QPointF(0, -3) : QPointF(3, 0)));
---- a/analitzaplot/private/backends/cartesiansurface.cpp
-+++ b/analitzaplot/private/backends/cartesiansurface.cpp
-@@ -26,0 +27,2 @@
-+#include <cmath>
-+#include <limits>
-@@ -28,0 +31,14 @@
+@@ -756,0 +798,21 @@
 +
-+namespace {
-+double realSurfaceValue(const Expression &result)
-+{
-+    if (result.isCorrect() && result.isReal()) {
-+        const auto value = result.toReal();
-+        if (!value.isComplex() && std::isfinite(value.value())) {
-+            return value.value();
++        if (curve->tags().contains(QStringLiteral("kalgebra-plus:fill")) && jumps.isEmpty() && vect.size() > 2) {
++            QPolygonF polygon;
++            bool finite = true;
++            for (const auto &point : vect) {
++                if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
++                    finite = false;
++                    break;
++                }
++                polygon.append(toWidget(point));
++            }
++            // Filling explicitly closes an open curve with its endpoint chord.
++            // This also permits simple upper/lower sqrt arcs instead of long parametric formulas.
++            if (finite) {
++                p.save();
++                p.setPen(Qt::NoPen);
++                p.setBrush(curve->color());
++                p.drawPolygon(polygon, Qt::OddEvenFill);
++                p.restore();
++            }
 +        }
-+    }
-+    return std::numeric_limits<double>::quiet_NaN();
-+}
-+}
-+
-@@ -73 +89 @@
--    return QVector3D(u,v,analyzer->calculateLambda().toReal().value());
-+    return QVector3D(u,v,realSurfaceValue(analyzer->calculateLambda()));
-@@ -113 +129 @@
--    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
-+    return QVector3D(u,realSurfaceValue(analyzer->calculateLambda()),v);
-@@ -146 +162 @@
--    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
-+    return QVector3D(realSurfaceValue(analyzer->calculateLambda()), u, v);
---- a/analitzaplot/private/abstractsurface.cpp
-+++ b/analitzaplot/private/abstractsurface.cpp
-@@ -22,0 +23 @@
-+#include <cmath>
-@@ -24,3 +25,3 @@
--static const int MAXAROUND = 32;
--static const int MAXSTRIP = 32;
--static const int MAXALONG = 32;
-+// A denser mesh keeps smooth lighting and curved silhouettes from looking faceted.
-+static const int MAXAROUND = 64;
-+static const int MAXALONG = 64;
-@@ -68 +69,8 @@
--    QVector3D surface[MAXALONG][MAXAROUND];
-+    SurfaceSample surface[MAXALONG][MAXAROUND];
-+    for (int i = 0; i < usteps; ++i) {
-+        for (int j = 0; j < vsteps; ++j) {
-+            const double u = umin + (umax - umin) * i / (usteps - 1);
-+            const double v = vmin + (vmax - vmin) * j / (vsteps - 1);
-+            surface[i][j] = sampleAt(u, v);
-+        }
-+    }
-@@ -70,5 +78,6 @@
--    for ( int i=0; i<usteps; i++ )
--        for ( int j=0; j<vsteps; j++ )
--        {
--            float u = (umin+((umax-umin)/(float)(usteps-1))*(float)(i));
--            float v = (vmin+((vmax-vmin)/(float)(vsteps-1))*(float)(j));
-+    for (int i = 0; i < usteps - 1; ++i) {
-+        for (int j = 0; j < vsteps - 1; ++j) {
-+            createClippedFace(surface[i][j], surface[i + 1][j], surface[i][j + 1]);
-+            createClippedFace(surface[i + 1][j], surface[i + 1][j + 1], surface[i][j + 1]);
-+        }
-+    }
-@@ -76,7 +84,0 @@
--            surface[i][j] = fromParametricArgs(u,v);
--        }
--
--    for (int i = 0; i < usteps -1; i++ )
--        for ( int j=0; j<vsteps-1; j++ )
--            doQuad(1, 1, surface[i][j], surface[i+1][j], surface[i][j+1], surface[i+1][j+1]);
--        
-@@ -86 +88 @@
--void AbstractSurface::doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
-+AbstractSurface::SurfaceSample AbstractSurface::sampleAt(double u, double v)
-@@ -88,20 +90,3 @@
--    for (int i=0; i<m; i++)
--    {
--        const QVector3D A((p0.x()*(float)(m-i) + p1.x()*(float)i)/(float)m,
--                          (p0.y()*(float)(m-i) + p1.y()*(float)i)/(float)m,
--                          (p0.z()*(float)(m-i) + p1.z()*(float)i)/(float)m);
--        
--        const QVector3D B((p0.x()*(float)(m-i-1) + p1.x()*(float)(i+1))/(float)m,
--                          (p0.y()*(float)(m-i-1) + p1.y()*(float)(i+1))/(float)m,
--                          (p0.z()*(float)(m-i-1) + p1.z()*(float)(i+1))/(float)m);
--
--        const QVector3D C((p2.x()*(float)(m-i)   + p3.x()*(float)i)/(float)m,
--                          (p2.y()*(float)(m-i)   + p3.y()*(float)i)/(float)m,
--                          (p2.z()*(float)(m-i)   + p3.z()*(float)i)/(float)m);
--
--        const QVector3D D((p2.x()*(float)(m-i-1) + p3.x()*(float)(i+1))/(float)m,
--                          (p2.y()*(float)(m-i-1) + p3.y()*(float)(i+1))/(float)m,
--                          (p2.z()*(float)(m-i-1) + p3.z()*(float)(i+1))/(float)m);
--        
--        doStrip(n, A, B, C, D);
--    }
-+    const auto point = fromParametricArgs(u, v);
-+    const bool valid = std::isfinite(point.x()) && std::isfinite(point.y()) && std::isfinite(point.z());
-+    return { u, v, point, valid };
-@@ -110 +95 @@
--void AbstractSurface::doStrip(int n, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
-+AbstractSurface::SurfaceSample AbstractSurface::boundarySample(SurfaceSample inside, SurfaceSample outside)
-@@ -112,2 +97,17 @@
--    QVector3D buffer[3];
--    QVector3D theStrip[MAXSTRIP][2];
-+    // Refine only edges crossing the real domain. Keeping the last valid sample
-+    // lets independently drawn halves meet without extending outside the domain.
-+    for (int i = 0; i < 40; ++i) {
-+        const double u = (inside.u + outside.u) / 2;
-+        const double v = (inside.v + outside.v) / 2;
-+        if ((u == inside.u && v == inside.v) || (u == outside.u && v == outside.v)) {
-+            break;
-+        }
-+        const auto middle = sampleAt(u, v);
-+        if (middle.valid) {
-+            inside = middle;
-+        } else {
-+            outside = middle;
-+        }
-+    }
-+    return inside;
-+}
-@@ -115,5 +115,10 @@
--    for (int i=0; i<=n; i++)
--    {
--        const QVector3D A((p0.x()*(float)(n-i) + p2.x()*(float)i)/(float)n,
--                          (p0.y()*(float)(n-i) + p2.y()*(float)i)/(float)n,
--                          (p0.z()*(float)(n-i) + p2.z()*(float)i)/(float)n);
-+void AbstractSurface::createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c)
-+{
-+    if (a.valid && b.valid && c.valid) {
-+        QVector3D face[] = { a.point, b.point, c.point };
-+        createFace(face);
-+        return;
-+    }
-+    if (!a.valid && !b.valid && !c.valid) {
-+        return;
-+    }
-@@ -121,6 +126,13 @@
--        const QVector3D B((p1.x()*(float)(n-i) + p3.x()*(float)i)/(float)n,
--                          (p1.y()*(float)(n-i) + p3.y()*(float)i)/(float)n,
--                          (p1.z()*(float)(n-i) + p3.z()*(float)i)/(float)n);
--
--        theStrip[i][0] = A;
--        theStrip[i][1] = B;
-+    const SurfaceSample corners[] = { a, b, c };
-+    QVector3D polygon[4];
-+    int count = 0;
-+    for (int i = 0; i < 3; ++i) {
-+        const auto &previous = corners[(i + 2) % 3];
-+        const auto &current = corners[i];
-+        if (previous.valid != current.valid) {
-+            polygon[count++] = current.valid ? boundarySample(current, previous).point
-+                                             : boundarySample(previous, current).point;
-+        }
-+        if (current.valid) {
-+            polygon[count++] = current.point;
-+        }
-@@ -128,11 +140,4 @@
--    
--    buffer[0] = theStrip[0][0];
--    buffer[1] = theStrip[0][1];
--    for (int i=1; i<=n; i++)
--        for (int j=0; j<2; j++)
--        {
--            buffer[2] = theStrip[i][j];
--            createFace(buffer);
--            buffer[0] = buffer[1];
--            buffer[1] = buffer[2];
--        }
-+    for (int i = 1; i + 1 < count; ++i) {
-+        QVector3D face[] = { polygon[0], polygon[i], polygon[i + 1] };
-+        createFace(face);
-+    }
-@@ -142,0 +148,7 @@
-+    // Undefined/complex samples leave a gap, never a fabricated plane.
-+    for (int i = 0; i < 3; ++i) {
-+        const auto &point = buffer[i];
-+        if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(point.z())) {
-+            return;
-+        }
-+    }
---- a/analitzaplot/private/abstractsurface.h
-+++ b/analitzaplot/private/abstractsurface.h
-@@ -23,0 +24 @@
-+#include <QVector3D>
-@@ -49,0 +51,10 @@
-+
-+    struct SurfaceSample {
-+        double u;
-+        double v;
-+        QVector3D point;
-+        bool valid;
-+    };
-+    SurfaceSample sampleAt(double u, double v);
-+    SurfaceSample boundarySample(SurfaceSample inside, SurfaceSample outside);
-+    void createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c);
-@@ -51,2 +61,0 @@
--    void doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3);
--    void doStrip(int n, const QVector3D &p0,  const QVector3D &p1, const QVector3D &p2, const QVector3D &p3);
 --- a/analitzaplot/plotter3d_es.cpp
 +++ b/analitzaplot/plotter3d_es.cpp
 @@ -30,0 +31,2 @@
@@ -1399,7 +1421,20 @@
 @@ -386 +445 @@
 -        Q_ASSERT(!surf->indexes().isEmpty());
 +        // A surface may be undefined throughout the current parameter range.
-@@ -474,0 +534,8 @@
+@@ -474,0 +534,21 @@
++}
++
++void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth)
++{
++    if (!std::isfinite(rotation.x()) || !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())
++        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)) {
++        return;
++    }
++    m_rot.setToIdentity();
++    resetViewPrivate(rotation);
++    m_scale = fieldOfView;
++    m_depth = planeDepth;
++    setViewport(m_viewport);
 +}
 +
 +void Plotter3DES::setReferencePlaneDepth(float depth)
@@ -1410,8 +1445,51 @@
 +    }
 --- a/analitzaplot/plotter3d_es.h
 +++ b/analitzaplot/plotter3d_es.h
-@@ -132,0 +133 @@
+@@ -132,0 +133,5 @@
 +        void setReferencePlaneDepth(float depth);
-@@ -163 +164 @@
++        float referencePlaneDepth() const { return m_depth; }
++        qreal fieldOfView() const { return m_scale; }
++        QVector3D rotationAngles() const { return m_simpleRotationVector; }
++        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth);
+@@ -163 +168 @@
 -        const GLfloat m_depth;
 +        GLfloat m_depth;
+--- a/analitzawidgets/plotsview3d_es.cpp
++++ b/analitzawidgets/plotsview3d_es.cpp
+@@ -28,0 +29,2 @@
++#include <QNativeGestureEvent>
++#include <cmath>
+@@ -135,3 +137,26 @@
+-void PlotsView3DES::wheelEvent(QWheelEvent* ev)
+-{
+-    scale(1.f-ev->angleDelta().y()/1000.f);
++bool PlotsView3DES::event(QEvent *event)
++{
++    if (event->type() == QEvent::NativeGesture) {
++        const auto *gesture = static_cast<QNativeGestureEvent *>(event);
++        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
++            const qreal factor = 1 + gesture->value();
++            if (std::isfinite(factor) && factor > 0) {
++                scale(1 / factor);
++            }
++            event->accept();
++            return true;
++        }
++    }
++    return QOpenGLWidget::event(event);
++}
++
++void PlotsView3DES::wheelEvent(QWheelEvent *event)
++{
++    const qreal steps = event->pixelDelta().isNull() ? event->angleDelta().y() / 120.0
++                                                   : event->pixelDelta().y() / 40.0;
++    if (qFuzzyIsNull(steps)) {
++        event->ignore();
++        return;
++    }
++    scale(std::pow(0.88, steps));
++    event->accept();
+--- a/analitzawidgets/plotsview3d_es.h
++++ b/analitzawidgets/plotsview3d_es.h
+@@ -68,0 +69 @@
++    bool event(QEvent *event) override;

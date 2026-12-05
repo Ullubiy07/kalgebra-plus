@@ -131,6 +131,10 @@ class ANALITZAPLOT_EXPORT Plotter3DES : private QOpenGLFunctions
 
         void setReferencePlaneColor(const QColor &color) { m_referencePlaneColor = color; }
         void setReferencePlaneDepth(float depth);
+        float referencePlaneDepth() const { return m_depth; }
+        qreal fieldOfView() const { return m_scale; }
+        QVector3D rotationAngles() const { return m_simpleRotationVector; }
+        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth);
 
     protected:
         void addPlots(PlotItem* item);

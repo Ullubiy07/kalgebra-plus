@@ -3,6 +3,7 @@
 #include <QPointer>
 #include <QSharedPointer>
 #include <QWidget>
+#include <functional>
 
 namespace Analitza {
 class PlotsModel;
@@ -27,6 +28,8 @@ public:
         const QSharedPointer<PlotParameters> &parameters = { });
     ~FormulaList() override;
     void refresh();
+    void captureState(std::function<void(QJsonArray)> callback) const;
+    void restoreState(const QJsonArray &rows);
 
     void ready();
     void edit(const QString &id, const QString &expression, const QString &error, bool hasContent);

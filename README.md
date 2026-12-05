@@ -1,47 +1,55 @@
 # KAlgebra+
 
-KAlgebra 26.08.3 с улучшениями интерфейса и визуальным вводом формул.
+English | [Русский](README.ru.md)
 
-## Что изменилось
+KAlgebra 26.08.3 with an updated interface and visual formula input.
 
-- Визуальный ввод формул в 2D и 3D с сохранением режима Text.
-- Редактирование прямо в списке: цвета, видимость, диапазоны, перетаскивание строк и навигация с клавиатуры.
-- Ползунки параметров с настройкой границ и шага, общие для 2D и 3D.
-- Освещение, мягкие блики и сглаженные нормали 3D-поверхностей.
-- Выбор кривой, перемещение точки с координатами и отметки пересечений с другими графиками.
-- Плавное перемещение и масштабирование мышью и тачпадом; адаптивная сетка с подписями осей.
-- Чёткая отрисовка при дробном масштабе экрана, исправления областей определения, ошибок ввода и вылетов.
-- Запуск сразу в 2D; Dictionary с карточкой информации поверх графика и сортировкой функций.
-- Один веб-редактор на список формул; Flatpak со своей Analitza и локальными файлами редактора.
+## Changes
 
-## Новый ввод Formula
+- Visual formula input for 2D and 3D, alongside the original Text mode.
+- Edit formulas directly in the list: colors, visibility, ranges, draggable rows and keyboard navigation.
+- Separate Open/Save for 2D and 3D: `.kalgebra` files preserve formulas, colors, ranges and the view.
+- Fill 2D shapes from the color circle's context menu.
+- Parameter sliders with adjustable bounds and steps, shared between 2D and 3D.
+- Smooth lighting and highlights on 3D surfaces.
+- Select a 2D curve, drag a coordinate point along it and see intersections with other curves.
+- Mouse and touchpad navigation, pinch zoom and an adaptive grid with axis labels.
+- Sharp rendering at fractional display scales; fixes for function domains, invalid input and crashes.
+- Start in 2D; a compact Dictionary information overlay and sorted functions.
+- One web editor per formula list; a Flatpak with its own Analitza and local editor assets.
 
-Поддерживаются арифметика, скобки, дроби, степени, квадратные корни, модуль и факториал `!`.
-Координаты: `x`, `y`, `z`. Параметры — одиночные латинские буквы; `e`, `i` и координаты зарезервированы. Пример определения: `a=1`. Константы: `e`, `π`.
+## Formula input
 
-| Группа | Функции |
+Supports arithmetic, parentheses, fractions, powers, square roots, absolute values and factorials (`!`).
+Coordinates: `x`, `y`, `z`. Parameters use single Latin letters; `e`, `i` and coordinate names are reserved. Example: `a=1`. Constants: `e`, `π`.
+
+| Group | Functions |
 |---|---|
-| Тригонометрия | `sin`, `cos`, `tan`, `sec`, `csc`, `cot` |
-| Гиперболические | `sinh`, `cosh`, `tanh`, `sech`, `csch`, `coth` |
-| Обратные | `arcsin`, `arccos`, `arctan`, `arccot`, `arcsec`, `arccsc`, `arcsinh`, `arccosh`, `arctanh`, `arcsech`, `arccsch` |
-| Степени и логарифмы | `sqrt`, `exp`, `ln`, `log` (по основанию 10), `log2` (по основанию 2) |
-| Округление и модуль | `floor`, `ceiling`, `abs` |
-| Другие | `factorial`, `min`, `max`, `gcd`, `lcm` |
+| Trigonometric | `sin`, `cos`, `tan`, `sec`, `csc`, `cot` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `sech`, `csch`, `coth` |
+| Inverse | `arcsin`, `arccos`, `arctan`, `arccot`, `arcsec`, `arccsc`, `arcsinh`, `arccosh`, `arctanh`, `arcsech`, `arccsch` |
+| Powers and logarithms | `sqrt`, `exp`, `ln`, `log` (base 10), `log2` (base 2) |
+| Rounding and absolute value | `floor`, `ceiling`, `abs` |
+| Other | `factorial`, `min`, `max`, `gcd`, `lcm` |
 
-Примеры: `1/(x^2+1)`, `e^(-x^2/2)`, `sqrt(x)`, `sin(x)`, `log2(x)`, `min(x,2)`, `max(x,2,3)`, `gcd(12,18)`, `5!`.
-Аргументы функций пишутся в скобках и разделяются запятыми. Тригонометрические функции используют радианы.
+Examples: `1/(x^2+1)`, `e^(-x^2/2)`, `sqrt(x)`, `sin(x)`, `log2(x)`, `min(x,2)`, `max(x,2,3)`, `gcd(12,18)`, `5!`.
+Function arguments use parentheses and commas. Trigonometric functions use radians.
 
-Суммы, производные, векторы и матрицы в Formula пока не поддерживаются. Для штатного синтаксиса Analitza остаётся Text.
+Sums, derivatives, vectors and matrices are not supported in Formula mode. Text mode retains Analitza syntax.
+For a parametric curve, try `t->vector {cos(t),sin(t)}` in Text mode with Range `0` to `2*pi`.
 
-## Установка
+Open/Save buttons sit next to the fullscreen button. Shortcuts: **Ctrl+O**, **Ctrl+S**, **Ctrl+Shift+S**.
+Parameters remain shared between 2D and 3D.
 
-Из готового файла:
+## Installation
+
+From a release file:
 
 ```sh
 flatpak install --user ./KAlgebraPlus-1.0.0.flatpak
 ```
 
-Из исходников:
+From source:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
@@ -50,10 +58,10 @@ flatpak install --user flathub org.kde.Sdk//6.11 io.qt.qtwebengine.BaseApp//6.11
 flatpak install --user ./repo org.kde.kalgebra.Local
 ```
 
-Запуск: **KAlgebra+** в меню приложений или:
+Launch **KAlgebra+** from the application menu or run:
 
 ```sh
 flatpak run org.kde.kalgebra.Local
 ```
 
-Основано на KAlgebra и Analitza проекта KDE. Исходные лицензии сохранены; сторонние компоненты перечислены в [THIRD_PARTY.md](THIRD_PARTY.md).
+Based on KDE's KAlgebra and Analitza. Original licenses are retained; third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

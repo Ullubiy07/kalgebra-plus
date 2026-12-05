@@ -66,6 +66,7 @@ private:
 
     void keyPressEvent(QKeyEvent*) override;
     
+    bool event(QEvent *event) override;
     void wheelEvent(QWheelEvent* ev) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;

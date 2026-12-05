@@ -26,6 +26,8 @@
 #include <QItemSelectionModel>
 #include <QVector>
 #include <QDebug>
+#include <QNativeGestureEvent>
+#include <cmath>
 
 using namespace Analitza;
 
@@ -132,9 +134,32 @@ void PlotsView3DES::renderGL()
     update();
 }
 
-void PlotsView3DES::wheelEvent(QWheelEvent* ev)
+bool PlotsView3DES::event(QEvent *event)
 {
-    scale(1.f-ev->angleDelta().y()/1000.f);
+    if (event->type() == QEvent::NativeGesture) {
+        const auto *gesture = static_cast<QNativeGestureEvent *>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+            const qreal factor = 1 + gesture->value();
+            if (std::isfinite(factor) && factor > 0) {
+                scale(1 / factor);
+            }
+            event->accept();
+            return true;
+        }
+    }
+    return QOpenGLWidget::event(event);
+}
+
+void PlotsView3DES::wheelEvent(QWheelEvent *event)
+{
+    const qreal steps = event->pixelDelta().isNull() ? event->angleDelta().y() / 120.0
+                                                   : event->pixelDelta().y() / 40.0;
+    if (qFuzzyIsNull(steps)) {
+        event->ignore();
+        return;
+    }
+    scale(std::pow(0.88, steps));
+    event->accept();
 }
 
 void PlotsView3DES::mouseMoveEvent(QMouseEvent *e)

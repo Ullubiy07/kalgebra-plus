@@ -533,6 +533,19 @@ void Plotter3DES::drawAxes()
     program.disableAttributeArray(vertexLocation);
 }
 
+void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth)
+{
+    if (!std::isfinite(rotation.x()) || !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())
+        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)) {
+        return;
+    }
+    m_rot.setToIdentity();
+    resetViewPrivate(rotation);
+    m_scale = fieldOfView;
+    m_depth = planeDepth;
+    setViewport(m_viewport);
+}
+
 void Plotter3DES::setReferencePlaneDepth(float depth)
 {
     if (std::isfinite(depth)) {

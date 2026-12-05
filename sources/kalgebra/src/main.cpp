@@ -25,6 +25,9 @@
 #include <QMenuBar>
 #include <QKeySequence>
 #include <QCommandLineParser>
+#include <QMessageBox>
+#include <QTimer>
+#include <QUrl>
 
 int main(int argc, char *argv[])
 {
@@ -40,11 +43,17 @@ int main(int argc, char *argv[])
     about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
     KAboutData::setApplicationData(about);
 
+    QString graphFile;
     {
         QCommandLineParser parser;
+        parser.addPositionalArgument(QStringLiteral("graph"), i18n("Graph file to open"));
         about.setupCommandLine(&parser);
         parser.process(app);
         about.processCommandLine(&parser);
+        if (!parser.positionalArguments().isEmpty()) {
+            const auto url = QUrl::fromUserInput(parser.positionalArguments().first());
+            graphFile = url.isLocalFile() ? url.toLocalFile() : parser.positionalArguments().first();
+        }
     }
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("kalgebra")));
 
@@ -59,6 +68,12 @@ int main(int argc, char *argv[])
     QObject::connect(showMenu, &QAction::toggled, menu, &QWidget::setVisible);
     menu->hide();
     widget.show();
+    if (!graphFile.isEmpty()) {
+        QTimer::singleShot(0, &widget, [&widget, graphFile] {
+            QString error;
+            if (!widget.openGraphFile(graphFile, &error)) QMessageBox::warning(&widget, i18n("Cannot Open Graph"), error);
+        });
+    }
 
     return app.exec();
 }

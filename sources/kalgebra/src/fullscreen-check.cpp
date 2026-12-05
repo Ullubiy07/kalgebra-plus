@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     QPointer<QOpenGLContext> context = graph->context();
     auto *central = window.centralWidget();
     auto *tabs = qobject_cast<QTabWidget *>(central);
-    auto *button = qobject_cast<QToolButton *>(tabs->cornerWidget());
+    auto *button = tabs->cornerWidget()->findChild<QToolButton *>(QStringLiteral("graph_fullscreen_button"));
     auto *toggle = button ? button->defaultAction() : nullptr;
     if (!toggle) {
         return 6;

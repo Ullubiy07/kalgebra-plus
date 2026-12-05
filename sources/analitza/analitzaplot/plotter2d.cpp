@@ -796,6 +796,27 @@ void Plotter2D::drawFunctions(QPaintDevice *qpd)
         const QVector<QPointF> &vect=curve->points();
         QVector<int> jumps=curve->jumps();
 
+        if (curve->tags().contains(QStringLiteral("kalgebra-plus:fill")) && jumps.isEmpty() && vect.size() > 2) {
+            QPolygonF polygon;
+            bool finite = true;
+            for (const auto &point : vect) {
+                if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+                    finite = false;
+                    break;
+                }
+                polygon.append(toWidget(point));
+            }
+            // Filling explicitly closes an open curve with its endpoint chord.
+            // This also permits simple upper/lower sqrt arcs instead of long parametric formulas.
+            if (finite) {
+                p.save();
+                p.setPen(Qt::NoPen);
+                p.setBrush(curve->color());
+                p.drawPolygon(polygon, Qt::OddEvenFill);
+                p.restore();
+            }
+        }
+
         unsigned int pointsCount = vect.count();
         QPointF ultim = toWidget(vect.at(0));
 

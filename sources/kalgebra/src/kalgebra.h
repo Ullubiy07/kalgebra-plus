@@ -22,13 +22,13 @@
 #include <QLabel>
 #include <QListView>
 #include <QMainWindow>
-#include <QSharedPointer>
 #include <QPushButton>
+#include <QSharedPointer>
 #include <QTabWidget>
 #include <QTreeView>
+#include <functional>
 
-namespace Analitza
-{
+namespace Analitza {
 class PlotsView2D;
 class PlotsView3DES;
 class PlotsModel;
@@ -43,13 +43,11 @@ class ConsoleHtml;
 class FunctionEdit;
 class KRecentFilesAction;
 
-namespace Analitza
-{
+namespace Analitza {
 class Expression;
 }
 
-class KAlgebra : public QMainWindow
-{
+class KAlgebra : public QMainWindow {
     Q_OBJECT
 public:
     KAlgebra(QWidget *parent = nullptr);
@@ -57,8 +55,15 @@ public:
 
     void add2D(const Analitza::Expression &exp);
     void add3D(const Analitza::Expression &exp);
+    bool openGraphFile(const QString &path, QString *error = nullptr);
+    void saveGraphFile(const QString &path, int dimension, std::function<void(bool, QString)> callback);
 
 private:
+    FormulaList *graphEditor(int dimension);
+    void openGraph();
+    void saveCurrentGraph(bool saveAs = false);
+    QString m_graphFiles[2];
+    int m_resolution2d = 832;
     QLabel *m_status;
     QTabWidget *m_tabs;
     bool m_graphFullScreen = false;
