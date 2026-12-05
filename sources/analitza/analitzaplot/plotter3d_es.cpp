@@ -28,6 +28,8 @@
 #include "private/export3d.h"
 
 #include <cmath>
+#include <array>
+#include <map>
 #include <QDebug>
 #include <QFile>
 #include <QPixmap>
@@ -55,10 +57,47 @@ static QOpenGLBuffer createSurfaceBuffer(Surface* surf)
     buffer.create();
     buffer.bind();
 
-    const auto offsetNormal = 3*sizeof(float)*surf->vertices().size();
-    const auto offsetEnd = offsetNormal + 3*sizeof(float)*surf->normals().size();
-    buffer.allocate(surf->vertices().constData(), offsetEnd);
-    buffer.write(offsetNormal, surf->normals().constData(), 3*sizeof(float)*surf->normals().size());
+    const auto vertices = surf->vertices();
+    auto normals = surf->normals();
+    if (normals.size() != vertices.size()) {
+        // Parametric backends emit pairs of strip triangles with opposite
+        // winding and one normal per face. Orient them consistently before
+        // averaging shared vertices, so interpolation does not cancel normals.
+        using Position = std::array<float, 3>;
+        auto position = [](const QVector3D &vertex) {
+            return Position { vertex.x(), vertex.y(), vertex.z() };
+        };
+        auto finite = [](const QVector3D &vertex) {
+            return std::isfinite(vertex.x()) && std::isfinite(vertex.y()) && std::isfinite(vertex.z());
+        };
+        std::map<Position, QVector3D> sharedNormals;
+        const auto indexes = surf->indexes();
+        for (qsizetype i = 0; i + 2 < indexes.size(); i += 3) {
+            const auto &a = vertices[indexes[i]];
+            const auto &b = vertices[indexes[i + 1]];
+            const auto &c = vertices[indexes[i + 2]];
+            if (!finite(a) || !finite(b) || !finite(c)) {
+                continue;
+            }
+            auto faceNormal = QVector3D::crossProduct(b - a, c - a);
+            if ((i / 3) % 2 != 0) {
+                faceNormal = -faceNormal;
+            }
+            for (const auto &vertex : { a, b, c }) {
+                sharedNormals[position(vertex)] += faceNormal;
+            }
+        }
+        normals.resize(vertices.size());
+        for (qsizetype i = 0; i < vertices.size(); ++i) {
+            normals[i] = finite(vertices[i]) ? sharedNormals[position(vertices[i])].normalized() : QVector3D();
+        }
+    }
+
+    const auto offsetNormal = sizeof(QVector3D) * vertices.size();
+    const auto normalBytes = sizeof(QVector3D) * normals.size();
+    buffer.allocate(offsetNormal + normalBytes);
+    buffer.write(0, vertices.constData(), offsetNormal);
+    buffer.write(offsetNormal, normals.constData(), normalBytes);
 
     Q_ASSERT(buffer.isCreated());
     buffer.release();
@@ -96,27 +135,47 @@ void Plotter3DES::initGL()
 {
     initializeOpenGLFunctions();
 
-    //TODO: provide GLSL version
-    program.addShaderFromSourceCode(QOpenGLShader::Vertex,
-        "attribute highp vec4 vertex;\n"
-        "attribute highp vec4 normal;\n"
-        "uniform highp mat4 matrix;\n"
+    program.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+        attribute highp vec4 vertex;
+        attribute highp vec3 normal;
+        uniform highp mat4 matrix;
+        uniform highp mat4 modelView;
+        uniform highp mat3 normalMatrix;
+        varying highp vec3 eyePosition;
+        varying highp vec3 eyeNormal;
 
-        "void main(void)\n"
-        "{\n"
-        "   gl_Position = matrix * vertex;\n"
-        "}"
-    );
-    program.addShaderFromSourceCode(QOpenGLShader::Fragment,
-        "uniform mediump vec4 color;\n"
+        void main()
+        {
+            gl_Position = matrix * vertex;
+            eyePosition = (modelView * vertex).xyz;
+            eyeNormal = normalMatrix * normal;
+        }
+    )");
+    program.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+        uniform mediump vec4 color;
+        uniform bool lighting;
+        varying highp vec3 eyePosition;
+        varying highp vec3 eyeNormal;
 
-        "void main(void)\n"
-        "{\n"
-        "   highp float w = 10.*gl_FragCoord.w;\n"
-        "   highp vec4 zvec = vec4(w, w, w, 1.0);"
-        "   gl_FragColor = mix(color, zvec, vec4(.5,.5,.5,1.));\n"
-        "}"
-    );
+        void main()
+        {
+            if (!lighting) {
+                gl_FragColor = color;
+                return;
+            }
+            highp vec3 viewDirection = normalize(-eyePosition);
+            highp vec3 n = normalize(eyeNormal);
+            // Both sides of an open mathematical surface receive light.
+            if (dot(n, viewDirection) < 0.0)
+                n = -n;
+            highp vec3 lightDirection = normalize(vec3(-0.4, 0.65, 1.0));
+            highp float diffuse = max(dot(n, lightDirection), 0.0);
+            highp vec3 halfway = normalize(lightDirection + viewDirection);
+            highp float specular = diffuse > 0.0 ? pow(max(dot(n, halfway), 0.0), 32.0) : 0.0;
+            highp vec3 shaded = color.rgb * (0.25 + 0.75 * diffuse) + vec3(0.3 * specular);
+            gl_FragColor = vec4(shaded, color.a);
+        }
+    )");
     program.link();
 
     if (m_model && m_model->rowCount() > 0) {
@@ -165,10 +224,13 @@ void Plotter3DES::drawPlots()
 
     program.bind();
     program.setUniformValue("matrix", m_projection * m_rot);
+    program.setUniformValue("modelView", m_rot);
+    program.setUniformValue("normalMatrix", m_rot.normalMatrix());
+    program.setUniformValue("lighting", false);
 
     const int vertexLocation = program.attributeLocation("vertex");
     const int normalLocation = program.attributeLocation("normal");
-    GLenum mode;
+    GLenum mode = GL_TRIANGLES;
     switch (m_plotStyle)
     {
         case Solid: mode = GL_TRIANGLES; break;
@@ -204,6 +266,7 @@ void Plotter3DES::drawPlots()
 
             Q_ASSERT(it.isCreated());
 
+            program.setUniformValue("lighting", mode == GL_TRIANGLES);
             program.enableAttributeArray(normalLocation);
             it.bind();
 
@@ -213,10 +276,7 @@ void Plotter3DES::drawPlots()
             program.setAttributeBuffer(normalLocation, GL_FLOAT, offsetNormal, 3);
             glDrawElements(mode, surf->indexes().size(), GL_UNSIGNED_INT, surf->indexes().constData());
 
-            if (mode == GL_TRIANGLES) {
-                program.setUniformValue("color", QColor(Qt::black));
-                glDrawElements(GL_POINTS, surf->indexes().size(), GL_UNSIGNED_INT, surf->indexes().constData());
-            }
+            program.setUniformValue("lighting", false);
             it.release();
             program.disableAttributeArray(normalLocation);
         }

@@ -21,9 +21,10 @@
 
 #include <QVector3D>
 
-static const int MAXAROUND = 32;
+// A denser mesh keeps smooth lighting and curved silhouettes from looking faceted.
+static const int MAXAROUND = 64;
 static const int MAXSTRIP = 32;
-static const int MAXALONG = 32;
+static const int MAXALONG = 64;
 
 using namespace Analitza;
 
