@@ -54,10 +54,11 @@ field.addEventListener('keydown', event => {
     return;
   }
   if (document.body.classList.contains('compact') && bridge && !event.altKey && !event.ctrlKey &&
-      !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      !event.metaKey && !event.shiftKey &&
+      (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter')) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    bridge.navigate(event.key === 'ArrowDown' ? 1 : -1);
+    bridge.navigate(event.key === 'ArrowUp' ? -1 : 1);
   }
 }, true);
 const functionSelect = document.getElementById('functions');

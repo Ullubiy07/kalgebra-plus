@@ -227,6 +227,7 @@ int main(int argc, char **argv)
         return fail("clearing must not remove or reorder other empty rows");
     }
     key(last, QStringLiteral("ArrowDown"));
+    key(last, QStringLiteral("Enter"));
     settle();
     if (inputs().size() != 3) {
         return fail("Down on the last empty row must not append another row");
@@ -274,13 +275,30 @@ int main(int argc, char **argv)
         || !compactValid || last->height() > 125) {
         return fail("inline input must keep its compact layout");
     }
-    key(last, QStringLiteral("ArrowDown"));
+    key(last, QStringLiteral("Enter"));
     if (!wait([&] {
             return inputs().size() == 4 && inputs().last()->isReady();
         })) {
-        return fail("Down on the last filled row must create one new input");
+        return fail("Enter on the last filled row must create one new input");
     }
     auto *created = inputs().last();
+    bool enteredNext = false;
+    QObject::connect(created, &FormulaInput::focused, [&] {
+        enteredNext = true;
+    });
+    last->focusEditor();
+    key(last, QStringLiteral("Enter"));
+    if (!wait([&] {
+            return enteredNext;
+        })
+        || inputs().size() != 4) {
+        return fail("Enter must move into the existing next row without adding a duplicate");
+    }
+    key(created, QStringLiteral("Enter"));
+    settle();
+    if (inputs().size() != 4) {
+        return fail("Enter on the last empty row must not create another input");
+    }
     settle();
     bool focusChecked = false, focusValid = false;
     pageFor(last)->runJavaScript(QStringLiteral("!field.hasFocus()"), [&](const QVariant &value) {
@@ -329,6 +347,18 @@ int main(int argc, char **argv)
     }
     textMode->setChecked(true);
     auto *plainEditor = rowWidget(middle)->findChild<Analitza::ExpressionEdit *>();
+    bool textEnteredNext = false;
+    QObject::connect(last, &FormulaInput::focused, [&] {
+        textEnteredNext = true;
+    });
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(plainEditor, &enter);
+    if (!wait([&] {
+            return textEnteredNext;
+        })
+        || inputs().size() != 2) {
+        return fail("Enter in Text mode must navigate into the next row");
+    }
     QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
     QApplication::sendEvent(plainEditor, &backspace);
     if (!wait([&] {
@@ -371,5 +401,6 @@ int main(int argc, char **argv)
     puts("PASS: empty rows persist, Down appends only after filled inputs, Backspace removes only its empty row, focus "
          "returns to a neighbour and Add restores an empty list");
     puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");
+    puts("PASS: Enter follows Down navigation in Formula and Text modes without appending after empty rows");
     return 0;
 }

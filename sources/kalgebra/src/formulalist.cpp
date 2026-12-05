@@ -544,10 +544,13 @@ bool FormulaList::eventFilter(QObject *watched, QEvent *event)
                 }
             }
         }
-        if (key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
+        const bool navigationKey = key->key() == Qt::Key_Up || key->key() == Qt::Key_Down
+            || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        const auto modifiers = key->modifiers() & ~Qt::KeypadModifier;
+        if (modifiers == Qt::NoModifier && navigationKey) {
             for (auto *row : m_rows) {
                 if (row->textEditor == watched) {
-                    focusAdjacentRow(row, key->key() == Qt::Key_Down ? 1 : -1);
+                    focusAdjacentRow(row, key->key() == Qt::Key_Up ? -1 : 1);
                     return true;
                 }
             }
