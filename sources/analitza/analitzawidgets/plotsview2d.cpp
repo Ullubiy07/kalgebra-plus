@@ -30,6 +30,7 @@
 #include <QCoreApplication>
 #include <QApplication>
 #include <QClipboard>
+#include <QNativeGestureEvent>
 
 #include <analitza/analyzer.h>
 #include <analitzaplot/plotsmodel.h>
@@ -173,15 +174,26 @@ void PlotsView2D::paintEvent(QPaintEvent * )
 //  qDebug() << "xxx2 " << viewport;
 }
 
+bool PlotsView2D::event(QEvent *event)
+{
+    if(event->type()==QEvent::NativeGesture){
+        auto *gesture=static_cast<QNativeGestureEvent *>(event);
+        if(gesture->gestureType()==Qt::ZoomNativeGesture){
+            const qreal factor=1+gesture->value();
+            if(std::isfinite(factor)&&factor>0)scaleViewport(1/factor,gesture->position().toPoint());
+            event->accept();return true;
+        }
+    }
+    return QWidget::event(event);
+}
+
 void PlotsView2D::wheelEvent(QWheelEvent *e)
 {
-    QRectF viewport=currentViewport();
-    int steps = e->angleDelta().y()/(8*15);
-    qreal d = (-0.03*steps) + 1;
-    
-    if(d>0 || (viewport.width()+d > 2 && viewport.height()+d < 2)) {
-        scaleViewport(d, e->position().toPoint());
-    }
+    const qreal steps=e->pixelDelta().isNull()?e->angleDelta().y()/120.0:e->pixelDelta().y()/40.0;
+    if(qFuzzyIsNull(steps)){e->ignore();return;}
+    const qreal factor=std::pow(0.97,steps);
+    if(std::isfinite(factor)&&factor>0)scaleViewport(factor,e->position().toPoint());
+    e->accept();
 }
 
 void PlotsView2D::mousePressEvent(QMouseEvent *e)

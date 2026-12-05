@@ -18,10 +18,12 @@ math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle){display:
 const api=window.MathLive;
 api.MathfieldElement.fontsDirectory='./fonts';
 api.MathfieldElement.soundsDirectory=null;
+api.MathfieldElement.restoreFocusWhenDocumentFocused=false;
 const field=document.getElementById('formula');
 let bridge=null;
 function send(){
   if(!bridge)return;
+  bridge.contentChanged(field.value.trim().length>0);
   try{const expression=KAlgebraFormula.fromLatex(field.value,api.convertLatexToAsciiMath);bridge.inputChanged(expression,'');}
   catch(error){bridge.inputChanged('',String(error.message));}
 }

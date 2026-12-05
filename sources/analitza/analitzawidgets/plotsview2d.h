@@ -150,6 +150,7 @@ private:
     QPoint cursorPos;
     
     //events
+    bool event(QEvent *event) override;
     void paintEvent( QPaintEvent * ) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;

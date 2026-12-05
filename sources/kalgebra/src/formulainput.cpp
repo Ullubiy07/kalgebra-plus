@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QPalette>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWebChannel>
 #include <QWebEnginePage>
@@ -24,6 +25,7 @@ void FormulaBridge::submit() { m_owner->submit(); }
 void FormulaBridge::focused() { Q_EMIT m_owner->focused(); }
 void FormulaBridge::resized(int height) { m_owner->resizeEditor(height); }
 void FormulaBridge::navigate(int direction) { Q_EMIT m_owner->navigationRequested(direction); }
+void FormulaBridge::contentChanged(bool hasContent) { Q_EMIT m_owner->contentChanged(hasContent); }
 
 FormulaInput::FormulaInput(QWidget *parent, bool compact) : QWidget(parent), m_compact(compact)
 {
@@ -72,11 +74,21 @@ void FormulaInput::setExpression(const QString &expression)
 }
 
 void FormulaInput::focusEditor() {
+    m_editorActive=true;
     Q_EMIT focused();m_view->setFocus();
     if(m_ready)m_view->page()->runJavaScript(QStringLiteral("field.focus();"));
     else m_focusOnReady=true;
 }
 static QString jsString(const QString &value) { return QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact))+QStringLiteral("[0]"); }
+void FormulaInput::blurEditor() {
+    m_editorActive=false;
+    m_focusOnReady=false;
+    // MathLive 0.111.4's public blur() can leave its internal caret active
+    // when moving between separate WebEngine pages. Finish that transition too.
+    auto blur=[this]{if(!m_editorActive&&m_ready)m_view->page()->runJavaScript(QStringLiteral("field.blur();field._mathfield?.onBlur({dispatchEvents:false});"));};
+    blur();QTimer::singleShot(100,this,blur);
+    m_view->clearFocus();
+}
 void FormulaInput::insertLatex(const QString &latex) {
     if(m_ready)m_view->page()->runJavaScript(QStringLiteral("field.focus();field.executeCommand(['insert',%1]);send();").arg(jsString(latex)));
 }

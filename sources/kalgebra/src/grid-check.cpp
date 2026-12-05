@@ -12,6 +12,7 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QComboBox>
+#include <QToolButton>
 #include <QWebEngineView>
 #include <QWebEnginePage>
 #include <memory>
@@ -84,7 +85,7 @@ int main(int argc, char **argv) {
     if(!list||!model)return 16;
     for(auto *tab:window.findChildren<QTabWidget *>())if(tab->indexOf(list)>=0&&tab->currentWidget()!=list)return 35;
     app.processEvents();
-    auto wait=[&](auto condition){QElapsedTimer time;time.start();while(!condition()&&time.elapsed()<10000){app.processEvents();QThread::msleep(10);}return condition();};
+    auto wait=[&](auto condition){QElapsedTimer time;time.start();while(!condition()&&time.elapsed()<10000){app.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QThread::msleep(10);}return condition();};
     auto inputs=list->findChildren<FormulaInput *>();
     if(inputs.size()!=1)return 17;
     inputs.first()->setExpression(QStringLiteral("x"));
@@ -115,7 +116,7 @@ int main(int argc, char **argv) {
     QObject::connect(inputs[0],&FormulaInput::expressionEdited,[&](const QString &s){first=s;});
     QObject::connect(inputs[1],&FormulaInput::expressionEdited,[&](const QString &s){second=s;});
     inputs[0]->setExpression(QStringLiteral("x"));inputs[1]->setExpression(QStringLiteral("x^2"));
-    if(!wait([&]{return !first.isEmpty()&&!second.isEmpty();}))return 26;
+    if(!wait([&]{return first==QStringLiteral("x")&&second==QStringLiteral("(x^2)");}))return 26;
     const auto other=second;
     auto *page=inputs[0]->findChild<QWebEngineView *>()->page();
     bool focused=false;QObject::connect(inputs[0],&FormulaInput::focused,[&]{focused=true;});
@@ -125,7 +126,7 @@ int main(int argc, char **argv) {
     if(!wait([&]{return focused&&selected;}))return 27;
     functions->setCurrentIndex(functions->findText(QStringLiteral("sin")));
     QMetaObject::invokeMethod(functions,"activated",Qt::DirectConnection,Q_ARG(int,functions->currentIndex()));
-    if(!wait([&]{return first==QStringLiteral("sin(x)");})||second!=other)return 28;
+    if(!wait([&]{return first==QStringLiteral("sin(x)");})||second!=other){std::fprintf(stderr,"TOOLBAR: first=%s second=%s before=%s\n",qPrintable(first),qPrintable(second),qPrintable(other));return 28;}
     window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
     if(inputs[0]->height()>125)return 29;
     bool compactChecked=false,compactValid=false;
@@ -152,5 +153,21 @@ int main(int argc, char **argv) {
     key(last,QStringLiteral("ArrowDown"));
     if(!wait([&]{return wentDown;})||list->findChildren<FormulaInput *>().size()!=count+1)return 34;
     puts("PASS: arrows navigate between formula rows and Down appends a row only at the end");
+    QElapsedTimer settle;settle.start();wait([&]{return settle.elapsed()>150;});
+    bool oldChecked=false,newChecked=false,oldBlurred=false,newFocused=false;
+    last->findChild<QWebEngineView *>()->page()->runJavaScript(QStringLiteral("!field.hasFocus()"),[&](const QVariant &v){oldBlurred=v.toBool();oldChecked=true;});
+    created->findChild<QWebEngineView *>()->page()->runJavaScript(QStringLiteral("field.hasFocus()"),[&](const QVariant &v){newFocused=v.toBool();newChecked=true;});
+    if(!wait([&]{return oldChecked&&newChecked;})||!oldBlurred||!newFocused){std::fprintf(stderr,"FOCUS: oldBlurred=%d newFocused=%d\n",oldBlurred,newFocused);return 38;}
+    auto *createdRow=created->parentWidget()->parentWidget();
+    auto *circle=createdRow->findChild<QPushButton *>(QStringLiteral("row_color"));
+    auto *erase=createdRow->findChild<QAction *>(QStringLiteral("row_remove"));
+    if(!circle||!circle->isHidden()||!erase)return 39;
+    erase->trigger();
+    if(!wait([&]{return list->findChildren<FormulaInput *>().size()==count;}))return 40;
+    auto *add=list->findChild<QToolButton *>(QStringLiteral("add_formula_row"));
+    if(!add)return 41;
+    add->click();
+    if(!wait([&]{return list->findChildren<FormulaInput *>().size()==count+1;}))return 42;
+    puts("PASS: only the current field keeps focus, empty rows hide their color circle, deletion creates no replacement and + restores an input");
     return 0;
 }

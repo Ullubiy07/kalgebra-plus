@@ -16,6 +16,7 @@ public:
     Q_INVOKABLE void focused();
     Q_INVOKABLE void resized(int height);
     Q_INVOKABLE void navigate(int direction);
+    Q_INVOKABLE void contentChanged(bool hasContent);
 Q_SIGNALS:
     void sourceChanged(const QString &source);
 private:
@@ -31,6 +32,8 @@ public:
     bool isValid() const { return m_valid; }
     bool isReady() const { return m_ready; }
     void focusEditor();
+    void blurEditor();
+    void markActive() { m_editorActive=true; }
     void insertLatex(const QString &latex);
     void insertFunction(const QString &name);
     void resizeEditor(int height);
@@ -47,6 +50,7 @@ Q_SIGNALS:
     void focused();
     void sizeChanged();
     void navigationRequested(int direction);
+    void contentChanged(bool hasContent);
 private:
     QWebEngineView *m_view;
     QLabel *m_status;
@@ -55,4 +59,5 @@ private:
     bool m_valid = false;
     bool m_compact = false;
     bool m_focusOnReady = false;
+    bool m_editorActive = false;
 };

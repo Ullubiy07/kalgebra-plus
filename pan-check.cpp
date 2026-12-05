@@ -1,6 +1,9 @@
 #include <QApplication>
 #include <QTabWidget>
 #include <QMouseEvent>
+#include <QWheelEvent>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <cstdio>
 #include <analitzagui/plotsview2d.h>
 #include <analitzaplot/plotsmodel.h>
@@ -24,4 +27,13 @@ int main(int argc,char**argv){
  if(!check(Qt::LeftButton,Qt::ControlModifier,false))return 2;
  if(!check(Qt::MiddleButton,Qt::NoModifier,true))return 3;
  puts("PASS: mouse actions and open/closed hand and selection cross cursors");
+ auto wheel=[&](QPoint pixels,QPoint angle){QWheelEvent event({200,150},{200,150},pixels,angle,Qt::NoButton,Qt::NoModifier,Qt::ScrollUpdate,false);QApplication::sendEvent(&view,&event);};
+ view.resetViewport();auto width=view.currentViewport().width();wheel({0,2},{});
+ if(view.currentViewport().width()>=width)return 5;
+ width=view.currentViewport().width();wheel({},{0,10});if(view.currentViewport().width()>=width)return 6;
+ width=view.currentViewport().width();wheel({},{0,120});if(view.currentViewport().width()>=width)return 7;
+ auto pinch=[&](qreal value){QNativeGestureEvent event(Qt::ZoomNativeGesture,QPointingDevice::primaryPointingDevice(),2,{200,150},{200,150},{200,150},value,{});QApplication::sendEvent(&view,&event);};
+ width=view.currentViewport().width();pinch(0.1);if(view.currentViewport().width()>=width)return 8;
+ width=view.currentViewport().width();pinch(-0.1);if(view.currentViewport().width()<=width)return 9;
+ puts("PASS: pixel and fractional wheel scrolling and native touchpad pinch zoom in both directions");
 }

@@ -42,6 +42,7 @@ public:
         auto *menu=new QMenu(this);
         visible=new QAction(i18n("Show graph"),this);visible->setCheckable(true);visible->setChecked(true);
         colorButton=new QPushButton(this);colorButton->setFixedSize(20,20);colorButton->setCheckable(true);colorButton->setChecked(true);colorButton->setFocusPolicy(Qt::NoFocus);colorButton->setToolTip(i18n("Show/hide graph"));
+        colorButton->setObjectName(QStringLiteral("row_color"));colorButton->hide();
         static const QColor colors[]={QColor("#3daee9"),QColor("#e74c3c"),QColor("#2ecc71"),QColor("#f39c12")};
         color=colors[owner->m_rows.size()%4];paintColor();
         auto *textMode=menu->addAction(i18n("Text"));textMode->setCheckable(true);
@@ -50,6 +51,7 @@ public:
         menu->addSeparator();
         auto *chooseColor=menu->addAction(i18n("Color…"));
         auto *erase=menu->addAction(i18n("Remove"));
+        erase->setObjectName(QStringLiteral("row_remove"));
         auto *more=new QToolButton(this);more->setText(QStringLiteral("⋮"));more->setAutoRaise(true);more->setFixedSize(24,24);
         more->setToolTip(i18n("Options"));
         connect(more,&QToolButton::clicked,this,[more,menu]{menu->exec(more->mapToGlobal(QPoint(0,more->height())));});
@@ -59,7 +61,8 @@ public:
         connect(formula,&FormulaInput::sizeChanged,this,[this]{if(stack->currentIndex()==0)stack->setFixedHeight(formula->height());});
         text=new Analitza::ExpressionEdit(stack);text->setFixedHeight(58);text->installEventFilter(panel);stack->addWidget(text);
         bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignVCenter);bar->addWidget(more,0,Qt::AlignVCenter);layout->addLayout(bar);
-        connect(formula,&FormulaInput::focused,this,[this]{panel->m_active=this;});
+        connect(formula,&FormulaInput::focused,this,[this]{panel->activate(this);});
+        connect(formula,&FormulaInput::contentChanged,this,[this](bool hasContent){if(stack->currentIndex()==0)colorButton->setVisible(hasContent);});
         connect(formula,&FormulaInput::navigationRequested,this,[this](int direction){panel->navigate(this,direction);});
         bounds=new QWidget(this);auto *limits=new QHBoxLayout(bounds);limits->setContentsMargins(0,0,0,0);
         from=new QLineEdit(QStringLiteral("0"),bounds);to=new QLineEdit(QStringLiteral("2*pi"),bounds);
@@ -69,9 +72,9 @@ public:
         timer=new QTimer(this);timer->setSingleShot(true);timer->setInterval(160);
         connect(timer,&QTimer::timeout,this,[this]{panel->update(this);});
         connect(formula,&FormulaInput::expressionEdited,this,[this](const QString &value){if(stack->currentIndex()==0){source=value;timer->start();}});
-        connect(text,&QPlainTextEdit::textChanged,this,[this]{if(stack->currentIndex()==1){source=text->toPlainText();timer->start();}});
+        connect(text,&QPlainTextEdit::textChanged,this,[this]{if(stack->currentIndex()==1){source=text->toPlainText();colorButton->setVisible(!source.trimmed().isEmpty());timer->start();}});
         connect(textMode,&QAction::toggled,this,[this](bool on){
-            panel->m_active=this;stack->setCurrentIndex(on?1:0);
+            panel->activate(this);if(on)formula->blurEditor();stack->setCurrentIndex(on?1:0);
             stack->setFixedHeight(on?text->height():formula->height());
             if(on){text->setText(source);text->setFocus();}else {formula->setExpression(source);formula->focusEditor();}
         });
@@ -137,7 +140,10 @@ FormulaList::FormulaList(Analitza::PlotsModel *model,const QSharedPointer<Analit
     connect(functions,&QComboBox::activated,this,[this,functions](int index){if(index>0)insert(functions->itemText(index),true);functions->setCurrentIndex(0);});
     const QList<QPair<QString,QString>> buttons={{QStringLiteral("a/b"),QStringLiteral("\\frac{#?}{#?}")},{QStringLiteral("x²"),QStringLiteral("{#0}^{#?}")},{QStringLiteral("√"),QStringLiteral("\\sqrt{#0}")},{QStringLiteral("sin"),QStringLiteral("\\sin\\left(#0\\right)")},{QStringLiteral("cos"),QStringLiteral("\\cos\\left(#0\\right)")},{QStringLiteral("π"),QStringLiteral("\\pi")}};
     for(const auto &item:buttons){auto *button=new QToolButton(this);button->setText(item.first);button->setFocusPolicy(Qt::NoFocus);tools->addWidget(button);connect(button,&QToolButton::clicked,this,[this,item]{insert(item.second,false);});}
-    tools->addStretch();outer->addLayout(tools);
+    auto *add=new QToolButton(this);add->setText(QStringLiteral("+"));add->setToolTip(i18n("Add function"));
+    add->setObjectName(QStringLiteral("add_formula_row"));
+    connect(add,&QToolButton::clicked,this,[this]{append();navigate(m_rows.last(),0);});
+    tools->addWidget(add);tools->addStretch();outer->addLayout(tools);
     auto *scroll=new QScrollArea(this);scroll->setWidgetResizable(true);outer->addWidget(scroll);
     auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(0,0,0,0);m_layout->setSpacing(0);m_layout->addStretch();scroll->setWidget(body);
     connect(model,&QAbstractItemModel::rowsInserted,this,[this]{sync();});
@@ -209,13 +215,12 @@ void FormulaList::remove(FormulaRow *row){
     QScopedValueRollback<bool> guard(m_changing,true);
     const auto index=m_model->indexForName(row->id);if(index.isValid())m_model->removeRow(index.row());
     m_rows.removeOne(row);m_layout->removeWidget(row);row->deleteLater();
-    if(m_rows.isEmpty()||!m_rows.last()->source.isEmpty())append();
-    if(m_active==row)m_active=m_rows.last();
+    if(m_active==row){row->formula->blurEditor();m_active=nullptr;}
 }
 void FormulaList::refresh(){for(auto *row:QList<FormulaRow *>(m_rows))if(!row->source.isEmpty())update(row);}
 
 bool FormulaList::eventFilter(QObject *watched,QEvent *event){
-    if(event->type()==QEvent::FocusIn)for(auto *row:m_rows)if(row->text==watched)m_active=row;
+    if(event->type()==QEvent::FocusIn)for(auto *row:m_rows)if(row->text==watched)activate(row);
     if(event->type()==QEvent::KeyPress){
         auto *key=static_cast<QKeyEvent *>(event);
         if(key->modifiers()==Qt::NoModifier&&(key->key()==Qt::Key_Up||key->key()==Qt::Key_Down))
@@ -225,17 +230,23 @@ bool FormulaList::eventFilter(QObject *watched,QEvent *event){
 }
 void FormulaList::navigate(FormulaRow *row,int direction){
     const int current=m_rows.indexOf(row);
-    if(current<0 || (direction!=1&&direction!=-1))return;
+    if(current<0 || (direction!=1&&direction!=-1&&direction!=0))return;
     const int next=current+direction;
     if(next<0)return;
     if(next==m_rows.size())append();
-    auto *target=m_rows[next];m_active=target;
+    auto *target=m_rows[next];activate(target);
     if(target->stack->currentIndex()==0)target->formula->focusEditor();else target->text->setFocus();
     auto *scroll=findChild<QScrollArea *>();
     if(scroll)QTimer::singleShot(0,target,[scroll,target]{scroll->ensureWidgetVisible(target,0,8);});
 }
+void FormulaList::activate(FormulaRow *row){
+    if(m_active&&m_active!=row)m_active->formula->blurEditor();
+    m_active=row;
+    row->formula->markActive();
+}
 void FormulaList::insert(const QString &value,bool function){
-    if(!m_active&&!m_rows.isEmpty())m_active=m_rows.first();
+    if(m_rows.isEmpty())append();
+    if(!m_active&&!m_rows.isEmpty())activate(m_rows.first());
     if(!m_active)return;
     if(m_active->stack->currentIndex()==0){if(function)m_active->formula->insertFunction(value);else m_active->formula->insertLatex(value);}
     else {

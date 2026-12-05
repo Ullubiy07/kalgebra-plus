@@ -15,6 +15,7 @@ private:
     friend class FormulaRow;
     void append();
     void navigate(FormulaRow *row, int direction);
+    void activate(FormulaRow *row);
     void insert(const QString &value, bool function);
     bool eventFilter(QObject *watched, QEvent *event) override;
     void sync();
