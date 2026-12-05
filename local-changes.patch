@@ -1,32 +1,15 @@
 --- a/analitzawidgets/plotsview2d.cpp
 +++ b/analitzawidgets/plotsview2d.cpp
-@@ -24,11 +24,13 @@
- #include <QFile>
- #include <QDebug>
- #include <QTimer>
+@@ -26,0 +27 @@
 +#include <QTabWidget>
- #include <QPropertyAnimation>
- #include <QItemSelectionModel>
- #include <QCoreApplication>
- #include <QApplication>
- #include <QClipboard>
+@@ -31,0 +33 @@
 +#include <QNativeGestureEvent>
- 
- #include <analitza/analyzer.h>
- #include <analitzaplot/plotsmodel.h>
-@@ -46,7 +48,7 @@
-     , m_selection(nullptr)
- {
-     this->setFocusPolicy(Qt::ClickFocus);
+@@ -49 +51 @@
 -    this->setCursor(Qt::CrossCursor);
 +    this->setCursor(Qt::OpenHandCursor);
-     
-     this->setMouseTracking(!m_readonly);
-     this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-@@ -65,6 +67,17 @@
-     //END
-     
-     this->setAutoFillBackground(false);
+@@ -64,0 +67 @@
++    setShowMinorGrid(true);
+@@ -67,0 +71,11 @@
 +
 +    if (qEnvironmentVariableIsSet("KALGEBRA_START_2D")) {
 +        if (auto *tabs = qobject_cast<QTabWidget *>(parent)) {
@@ -38,13 +21,7 @@
 +            });
 +        }
 +    }
- }
- 
- PlotsView2D::~PlotsView2D() {}
-@@ -73,8 +86,12 @@
- {
-     if (!valid)
-     {
+@@ -76,2 +90,6 @@
 -        if (buffer.isNull() || buffer.size()!=size())
 -            buffer = QPixmap(size());
 +        const qreal dpr = devicePixelRatioF();
@@ -53,22 +30,10 @@
 +            buffer = QPixmap(pixelSize);
 +            buffer.setDevicePixelRatio(dpr);
 +        }
-         buffer.fill(backgroundColor());
-     
-         drawFunctions(&buffer);
-@@ -89,7 +106,7 @@
- //  finestra.setRenderHint(QPainter::Antialiasing, true);
-     
-     //NOTE GSOC 2012 better guards : model()->rowCount() > 0 && !mark.isNull() ... si no se cumplen que no dibuje las lineas rojas
+@@ -92 +110 @@
 -    if(!m_readonly && mode==None) {
 +    if(!m_readonly && mode==None && !qEnvironmentVariableIsSet("KALGEBRA_HIDE_GUIDES")) {
-         //QPointF ultim = toWidget(mark);
-         QPointF ultim(cursorPos);
-         
-@@ -157,15 +174,34 @@
- //  qDebug() << "xxx2 " << viewport;
- }
- 
+@@ -159,0 +178,16 @@
 +bool PlotsView2D::event(QEvent *event)
 +{
 +    if (event->type() == QEvent::NativeGesture) {
@@ -85,14 +50,14 @@
 +    return QWidget::event(event);
 +}
 +
- void PlotsView2D::wheelEvent(QWheelEvent *e)
- {
+@@ -162,7 +196,10 @@
 -    QRectF viewport=currentViewport();
 -    int steps = e->angleDelta().y()/(8*15);
 -    qreal d = (-0.03*steps) + 1;
 -    
 -    if(d>0 || (viewport.width()+d > 2 && viewport.height()+d < 2)) {
 -        scaleViewport(d, e->position().toPoint());
+-    }
 +    const qreal steps = e->pixelDelta().isNull() ? e->angleDelta().y() / 120.0 : e->pixelDelta().y() / 40.0;
 +    if (qFuzzyIsNull(steps)) {
 +        e->ignore();
@@ -101,53 +66,24 @@
 +    const qreal factor = std::pow(0.97, steps);
 +    if (std::isfinite(factor) && factor > 0) {
 +        scaleViewport(factor, e->position().toPoint());
-     }
++    }
 +    e->accept();
- }
- 
- void PlotsView2D::mousePressEvent(QMouseEvent *e)
-@@ -173,11 +209,11 @@
-     if(!m_readonly && (e->button()==Qt::LeftButton || e->button()==Qt::MiddleButton)) {
-         last = press = e->pos();
-         ant = toViewport(e->pos());
+@@ -176,2 +213 @@
 -        this->setCursor(QCursor(Qt::PointingHandCursor));
 -        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && e->modifiers()&Qt::ControlModifier))
 +        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && !(e->modifiers()&Qt::ControlModifier)))
-             mode=Pan;
-         else if(e->button()==Qt::LeftButton)
-             mode=Selection;
+@@ -180,0 +217 @@
 +        this->setCursor(mode == Pan ? Qt::ClosedHandCursor : Qt::CrossCursor);
-     }
- }
- 
-@@ -186,7 +222,7 @@
-     if(m_readonly)
-         this->setCursor(Qt::ArrowCursor);
-     else
+@@ -189 +226 @@
 -        this->setCursor(Qt::CrossCursor);
 +        this->setCursor(Qt::OpenHandCursor);
-     
-     if(!m_readonly && mode==Selection) {
-         QPointF pd = toViewport(e->pos())-toViewport(press);
-@@ -273,7 +309,8 @@
- void PlotsView2D::resizeEvent(QResizeEvent * ev)
- {
-     if (ev->size() != buffer.size()) {
+@@ -276 +313,2 @@
 -        buffer = QPixmap(ev->size());
 +        buffer = QPixmap((QSizeF(ev->size()) * devicePixelRatioF()).toSize());
 +        buffer.setDevicePixelRatio(devicePixelRatioF());
-         setPaintedSize(ev->size());
-     }
- }
-@@ -316,7 +353,7 @@
- void PlotsView2D::setReadOnly(bool ro)
- {
-     m_readonly=ro;
+@@ -319 +357 @@
 -    setCursor(ro ? Qt::ArrowCursor : Qt::CrossCursor);
 +    setCursor(ro ? Qt::ArrowCursor : Qt::OpenHandCursor);
-     setMouseTracking(!ro);
- }
- 
 --- a/analitzawidgets/plotsview2d.h
 +++ b/analitzawidgets/plotsview2d.h
 @@ -150,6 +150,7 @@
@@ -241,3 +177,171 @@
 @@ -146 +146 @@
 -    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
 +    return QVector3D(analyzer->calculateLambda().toReal().value(), u, v);
+--- a/analitzaplot/plotter2d.cpp
++++ b/analitzaplot/plotter2d.cpp
+@@ -119,20 +119,7 @@
+-    //impl. details: since any kde user can create any palette style, we need this hard/magic numbres
+-    // because there is no way to guess, however, this code covers almost any case, 
+-    // it was tested with more then 35 color styles, and all give good results.
+-    
+-    QColor col = m_gridColor;
+-    
+-    if (m_backgroundColor.value() < 200)
+-    {
+-        if (m_gridColor.value() < 40)
+-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_gridColor.value()-15);
+-        else
+-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_gridColor.value()>=255?120:m_gridColor.value()-10);
+-    }
+-    else // e.g: background color white and grid color black
+-        if (m_backgroundColor.value() < 245)
+-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_backgroundColor.value()-(m_backgroundColor.value()-200)/3);
+-        else
+-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_backgroundColor.value()-(m_backgroundColor.value()-200)/8);            
+-    
+-    return col;
++    // Keep minor lines visible in both light and dark palettes without making
++    // them compete with the numbered major grid.
++    QColor color;
++    color.setRed(qRound(0.4 * m_gridColor.red() + 0.6 * m_backgroundColor.red()));
++    color.setGreen(qRound(0.4 * m_gridColor.green() + 0.6 * m_backgroundColor.green()));
++    color.setBlue(qRound(0.4 * m_gridColor.blue() + 0.6 * m_backgroundColor.blue()));
++    return color;
+@@ -146,6 +133,12 @@
+-        const double val = log10(qMax(viewport.width(), -viewport.height()));
+-        const double diff = val-floor(val);
+-        const double magnitude = pow(10, floor(val)-1);
+-
+-        ret.inc = magnitude;
+-        ret.incLabelSkip = diff < 0.5 ? 1 : 3;
++        const double unitsPerPixel = qMax(std::abs(viewport.width()) / qMax(1, width()),
++            std::abs(viewport.height()) / qMax(1, height()));
++        const double target = qBound(1e-300, unitsPerPixel * 80.0, 1e300);
++        const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
++        const double normalized = target / magnitude;
++        const double multiplier = normalized < std::sqrt(2.0) ? 1.0
++            : normalized < std::sqrt(10.0) ? 2.0
++            : normalized < std::sqrt(50.0) ? 5.0 : 10.0;
++        ret.inc = multiplier * magnitude;
++        ret.incLabelSkip = 1;
++        // 2 -> 0.5 subdivisions; 1 -> 0.2 and 5 -> 1 subdivisions.
++        ret.subinc = multiplier == 2.0 ? 4 : 5;
+@@ -155,4 +148,3 @@
+-    }
+-
+-    ret.subinc = 4;
+-    
++        ret.subinc = 4;
++    }
++
+@@ -258,9 +250,14 @@
+-    //write coords
+-    QString rightBound=QString::number(viewport.right());
+-    int width=painter->fontMetrics().boundingRect(rightBound).width();
+-
+-    painter->drawText(QPointF(3.+this->width()/2., 13.                 ), QString::number(viewport.top()));
+-    painter->drawText(QPointF(3.+this->width()/2., this->height()-5.   ), QString::number(viewport.bottom()));
+-    painter->drawText(QPointF(8.                 , this->height()/2.-5.), QString::number(viewport.left()));
+-    painter->drawText(QPointF(this->width()-width, this->height()/2.-5.), rightBound);
+-    //EO write coords
++    // Linear axes are annotated at regular grid positions instead of showing
++    // unrelated viewport limits in the middle of the four window edges.
++    if (m_scaleMode != Linear) {
++        //write coords
++        QString rightBound=QString::number(viewport.right());
++        int width=painter->fontMetrics().boundingRect(rightBound).width();
++
++        painter->drawText(QPointF(3.+this->width()/2., 13.                 ), QString::number(viewport.top()));
++        painter->drawText(QPointF(3.+this->width()/2., this->height()-5.   ), QString::number(viewport.bottom()));
++        painter->drawText(QPointF(8.                 , this->height()/2.-5.), QString::number(viewport.left()));
++        painter->drawText(QPointF(this->width()-width, this->height()/2.-5.), rightBound);
++        //EO write coords
++    }
++
+@@ -307,0 +305,25 @@
++namespace {
++QString linearGridLabel(double value, double step)
++{
++    if (std::abs(value) < step * 1e-9) {
++        return QStringLiteral("0");
++    }
++    if (std::abs(value) >= 1e7 || step < 1e-5) {
++        const int precision = qBound(1,
++            int(std::floor(std::log10(std::abs(value))) - std::floor(std::log10(step))) + 1, 17);
++        return QString::number(value, 'g', precision);
++    }
++    const int decimals = qMax(0, -int(std::floor(std::log10(step))));
++    QString text = QString::number(value, 'f', decimals);
++    if (text.contains(QLatin1Char('.'))) {
++        while (text.endsWith(QLatin1Char('0'))) {
++            text.chop(1);
++        }
++        if (text.endsWith(QLatin1Char('.'))) {
++            text.chop(1);
++        }
++    }
++    return text;
++}
++}
++
+@@ -313,6 +334,0 @@
+-    const double fontHeight = painter->fontMetrics().height();
+-    
+-    const bool incbig = (M_PI <= gridinfo.inc);
+-    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
+-    const unsigned int step = std::ceil(M_PI/gridinfo.inc);
+-    
+@@ -327,0 +344,53 @@
++    if (m_scaleMode == Linear) {
++        const QFontMetricsF metrics(painter->font());
++        const QPointF origin = toWidget(QPointF(0, 0));
++        const QRectF visible(2, 2, qMax(1, width() - 4), qMax(1, height() - 4));
++        const QRectF zeroRect(origin.x() - metrics.horizontalAdvance(QStringLiteral("0")) - 6,
++            origin.y() + 4, metrics.horizontalAdvance(QStringLiteral("0")), metrics.height());
++        const bool zeroVisible = visible.contains(zeroRect);
++        auto drawLabel = [this, painter, &metrics](const QRectF &rect, const QString &text) {
++            painter->fillRect(rect.adjusted(-2, -1, 2, 1), m_backgroundColor);
++            painter->drawText(QPointF(rect.left(), rect.top() + metrics.ascent()), text);
++        };
++        QRectF previous;
++        for (int i = from; i <= to; ++i) {
++            if (i == 0) {
++                continue;
++            }
++            const double value = i * gridinfo.inc;
++            const QString text = linearGridLabel(value, gridinfo.inc);
++            const double textWidth = metrics.horizontalAdvance(text);
++            const QPointF position = isxaxis ? toWidget(QPointF(value, 0)) : toWidget(QPointF(0, value));
++            QRectF rect;
++            if (isxaxis) {
++                double top = origin.y() + 4;
++                if (top + metrics.height() > visible.bottom()) {
++                    top = origin.y() - metrics.height() - 4;
++                }
++                top = qBound(visible.top(), top, qMax(visible.top(), visible.bottom() - metrics.height()));
++                rect = QRectF(position.x() - textWidth / 2, top, textWidth, metrics.height());
++            } else {
++                double left = origin.x() - textWidth - 6;
++                if (left < visible.left()) {
++                    left = origin.x() + 6;
++                }
++                left = qBound(visible.left(), left, qMax(visible.left(), visible.right() - textWidth));
++                rect = QRectF(left, position.y() - metrics.height() / 2, textWidth, metrics.height());
++            }
++            if (!visible.contains(rect) || previous.intersects(rect.adjusted(-4, -2, 4, 2))
++                || (zeroVisible && zeroRect.intersects(rect.adjusted(-4, -2, 4, 2)))) {
++                continue;
++            }
++            drawLabel(rect, text);
++            previous = rect;
++        }
++        if (zeroVisible && (!isxaxis || !(m_showTickLabels & Qt::Vertical))) {
++            drawLabel(zeroRect, QStringLiteral("0"));
++        }
++        painter->restore();
++        return;
++    }
++    const double fontHeight = painter->fontMetrics().height();
++    const bool incbig = (M_PI <= gridinfo.inc);
++    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
++    const unsigned int step = std::ceil(M_PI/gridinfo.inc);

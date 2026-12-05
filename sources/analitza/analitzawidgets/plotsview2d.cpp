@@ -64,6 +64,7 @@ PlotsView2D::PlotsView2D(QWidget *parent)
     
     QColor gridcolor = palette().color(QPalette::Midlight);
     setGridColor(gridcolor);
+    setShowMinorGrid(true);
     //END
     
     this->setAutoFillBackground(false);

@@ -116,26 +116,13 @@ void Plotter2D::setGridStyleHint(GridStyle suggestedgs)
 
 const QColor Plotter2D::computeSubGridColor() const
 {
-    //impl. details: since any kde user can create any palette style, we need this hard/magic numbres
-    // because there is no way to guess, however, this code covers almost any case, 
-    // it was tested with more then 35 color styles, and all give good results.
-    
-    QColor col = m_gridColor;
-    
-    if (m_backgroundColor.value() < 200)
-    {
-        if (m_gridColor.value() < 40)
-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_gridColor.value()-15);
-        else
-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_gridColor.value()>=255?120:m_gridColor.value()-10);
-    }
-    else // e.g: background color white and grid color black
-        if (m_backgroundColor.value() < 245)
-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_backgroundColor.value()-(m_backgroundColor.value()-200)/3);
-        else
-            col.setHsv(col.hsvHue(), col.hsvSaturation(), m_backgroundColor.value()-(m_backgroundColor.value()-200)/8);            
-    
-    return col;
+    // Keep minor lines visible in both light and dark palettes without making
+    // them compete with the numbered major grid.
+    QColor color;
+    color.setRed(qRound(0.4 * m_gridColor.red() + 0.6 * m_backgroundColor.red()));
+    color.setGreen(qRound(0.4 * m_gridColor.green() + 0.6 * m_backgroundColor.green()));
+    color.setBlue(qRound(0.4 * m_gridColor.blue() + 0.6 * m_backgroundColor.blue()));
+    return color;
 }
 
 const Plotter2D::GridInfo Plotter2D::getGridInfo() const
@@ -143,19 +130,24 @@ const Plotter2D::GridInfo Plotter2D::getGridInfo() const
     GridInfo ret;
     
     if (m_scaleMode == Linear) {
-        const double val = log10(qMax(viewport.width(), -viewport.height()));
-        const double diff = val-floor(val);
-        const double magnitude = pow(10, floor(val)-1);
-
-        ret.inc = magnitude;
-        ret.incLabelSkip = diff < 0.5 ? 1 : 3;
+        const double unitsPerPixel = qMax(std::abs(viewport.width()) / qMax(1, width()),
+            std::abs(viewport.height()) / qMax(1, height()));
+        const double target = qBound(1e-300, unitsPerPixel * 80.0, 1e300);
+        const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
+        const double normalized = target / magnitude;
+        const double multiplier = normalized < std::sqrt(2.0) ? 1.0
+            : normalized < std::sqrt(10.0) ? 2.0
+            : normalized < std::sqrt(50.0) ? 5.0 : 10.0;
+        ret.inc = multiplier * magnitude;
+        ret.incLabelSkip = 1;
+        // 2 -> 0.5 subdivisions; 1 -> 0.2 and 5 -> 1 subdivisions.
+        ret.subinc = multiplier == 2.0 ? 4 : 5;
     } else {
         ret.inc = M_PI;
         ret.incLabelSkip = 1;
+        ret.subinc = 4;
     }
 
-    ret.subinc = 4;
-    
     ret.nxinilabels = std::floor(viewport.left()/ret.inc);
     ret.nyinilabels = std::floor(viewport.bottom()/ret.inc);
     ret.nxendlabels = std::ceil(viewport.right()/ret.inc);
@@ -255,15 +247,20 @@ void Plotter2D::drawMainAxes(QPainter* painter) const
     painter->drawText(Xright.x() - fm.boundingRect(m_axisXLabel).width() - 5, center.y() - 20, m_axisXLabel);
     painter->drawText(center.x() + 5, Ytop.y() + fm.height() + 15, m_axisYLabel);
 
-    //write coords
-    QString rightBound=QString::number(viewport.right());
-    int width=painter->fontMetrics().boundingRect(rightBound).width();
+    // Linear axes are annotated at regular grid positions instead of showing
+    // unrelated viewport limits in the middle of the four window edges.
+    if (m_scaleMode != Linear) {
+        //write coords
+        QString rightBound=QString::number(viewport.right());
+        int width=painter->fontMetrics().boundingRect(rightBound).width();
 
-    painter->drawText(QPointF(3.+this->width()/2., 13.                 ), QString::number(viewport.top()));
-    painter->drawText(QPointF(3.+this->width()/2., this->height()-5.   ), QString::number(viewport.bottom()));
-    painter->drawText(QPointF(8.                 , this->height()/2.-5.), QString::number(viewport.left()));
-    painter->drawText(QPointF(this->width()-width, this->height()/2.-5.), rightBound);
-    //EO write coords
+        painter->drawText(QPointF(3.+this->width()/2., 13.                 ), QString::number(viewport.top()));
+        painter->drawText(QPointF(3.+this->width()/2., this->height()-5.   ), QString::number(viewport.bottom()));
+        painter->drawText(QPointF(8.                 , this->height()/2.-5.), QString::number(viewport.left()));
+        painter->drawText(QPointF(this->width()-width, this->height()/2.-5.), rightBound);
+        //EO write coords
+    }
+
 }
 
 const QString Plotter2D::computeAngleLabelByFrac(unsigned int n, unsigned int d) const
@@ -305,17 +302,36 @@ const QString Plotter2D::computeAngleLabelByStep(unsigned int k, unsigned int st
     return s;
 }
 
+namespace {
+QString linearGridLabel(double value, double step)
+{
+    if (std::abs(value) < step * 1e-9) {
+        return QStringLiteral("0");
+    }
+    if (std::abs(value) >= 1e7 || step < 1e-5) {
+        const int precision = qBound(1,
+            int(std::floor(std::log10(std::abs(value))) - std::floor(std::log10(step))) + 1, 17);
+        return QString::number(value, 'g', precision);
+    }
+    const int decimals = qMax(0, -int(std::floor(std::log10(step))));
+    QString text = QString::number(value, 'f', decimals);
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0'))) {
+            text.chop(1);
+        }
+        if (text.endsWith(QLatin1Char('.'))) {
+            text.chop(1);
+        }
+    }
+    return text;
+}
+}
+
 void Plotter2D::drawCartesianTickLabels(QPainter* painter, const Plotter2D::GridInfo& gridinfo, CartesianAxis axis) const
 {
     Q_ASSERT(axis == XAxis || axis == Analitza::YAxis);
     
     const bool isxaxis = (axis == XAxis);
-    const double fontHeight = painter->fontMetrics().height();
-    
-    const bool incbig = (M_PI <= gridinfo.inc);
-    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
-    const unsigned int step = std::ceil(M_PI/gridinfo.inc);
-    
     QString s;
 
     const int from = (axis == Analitza::XAxis) ? gridinfo.nxinilabels : gridinfo.nyinilabels;
@@ -325,6 +341,59 @@ void Plotter2D::drawCartesianTickLabels(QPainter* painter, const Plotter2D::Grid
     QFont tickFont = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
     painter->setFont(tickFont);
     painter->setPen(QPen(QPalette().text().color()));
+    if (m_scaleMode == Linear) {
+        const QFontMetricsF metrics(painter->font());
+        const QPointF origin = toWidget(QPointF(0, 0));
+        const QRectF visible(2, 2, qMax(1, width() - 4), qMax(1, height() - 4));
+        const QRectF zeroRect(origin.x() - metrics.horizontalAdvance(QStringLiteral("0")) - 6,
+            origin.y() + 4, metrics.horizontalAdvance(QStringLiteral("0")), metrics.height());
+        const bool zeroVisible = visible.contains(zeroRect);
+        auto drawLabel = [this, painter, &metrics](const QRectF &rect, const QString &text) {
+            painter->fillRect(rect.adjusted(-2, -1, 2, 1), m_backgroundColor);
+            painter->drawText(QPointF(rect.left(), rect.top() + metrics.ascent()), text);
+        };
+        QRectF previous;
+        for (int i = from; i <= to; ++i) {
+            if (i == 0) {
+                continue;
+            }
+            const double value = i * gridinfo.inc;
+            const QString text = linearGridLabel(value, gridinfo.inc);
+            const double textWidth = metrics.horizontalAdvance(text);
+            const QPointF position = isxaxis ? toWidget(QPointF(value, 0)) : toWidget(QPointF(0, value));
+            QRectF rect;
+            if (isxaxis) {
+                double top = origin.y() + 4;
+                if (top + metrics.height() > visible.bottom()) {
+                    top = origin.y() - metrics.height() - 4;
+                }
+                top = qBound(visible.top(), top, qMax(visible.top(), visible.bottom() - metrics.height()));
+                rect = QRectF(position.x() - textWidth / 2, top, textWidth, metrics.height());
+            } else {
+                double left = origin.x() - textWidth - 6;
+                if (left < visible.left()) {
+                    left = origin.x() + 6;
+                }
+                left = qBound(visible.left(), left, qMax(visible.left(), visible.right() - textWidth));
+                rect = QRectF(left, position.y() - metrics.height() / 2, textWidth, metrics.height());
+            }
+            if (!visible.contains(rect) || previous.intersects(rect.adjusted(-4, -2, 4, 2))
+                || (zeroVisible && zeroRect.intersects(rect.adjusted(-4, -2, 4, 2)))) {
+                continue;
+            }
+            drawLabel(rect, text);
+            previous = rect;
+        }
+        if (zeroVisible && (!isxaxis || !(m_showTickLabels & Qt::Vertical))) {
+            drawLabel(zeroRect, QStringLiteral("0"));
+        }
+        painter->restore();
+        return;
+    }
+    const double fontHeight = painter->fontMetrics().height();
+    const bool incbig = (M_PI <= gridinfo.inc);
+    const unsigned int bigstep = std::floor(gridinfo.inc/M_PI);
+    const unsigned int step = std::ceil(M_PI/gridinfo.inc);
     for (int i = from; i <= to; ++i)
     {
         if (i == 0 || i%gridinfo.incLabelSkip!=0) continue;

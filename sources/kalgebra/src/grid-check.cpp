@@ -54,7 +54,7 @@ int main(int argc, char **argv)
     if (!grid || !labels || !view) {
         return 1;
     }
-    if (!grid->isChecked() || !view->showGrid() || labels->isChecked() || view->ticksShown()) {
+    if (!grid->isChecked() || !view->showGrid() || !labels->isChecked() || !view->ticksShown()) {
         return 2;
     }
     if (!view->actions().contains(grid) || !view->actions().contains(labels)) {

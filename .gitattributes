@@ -1,3 +1,4 @@
 sources/eigen-3.4.0/** linguist-vendored
 sources/kalgebra/src/formula-assets/mathlive* linguist-vendored
 sources/kalgebra/src/formula-assets/fonts/** linguist-vendored
+local-changes.patch whitespace=-blank-at-eol

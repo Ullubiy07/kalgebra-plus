@@ -1,0 +1,265 @@
+#include <QApplication>
+#include <QFontMetricsF>
+#include <QImage>
+#include <QPaintEngine>
+#include <QPainter>
+#include <QSet>
+#include <QVector>
+#include <algorithm>
+#include <analitzagui/plotsview2d.h>
+#include <analitzaplot/plotsmodel.h>
+#include <cmath>
+#include <cstdio>
+
+struct TextLabel {
+    QString text;
+    QRectF rect;
+};
+
+// Record actual painter output, including text and grid lines. This checks the
+// rendered result without exposing implementation-only grid getters in Analitza.
+class RecordingEngine final : public QPaintEngine {
+public:
+    RecordingEngine()
+        : QPaintEngine(AllFeatures)
+    {
+    }
+    bool begin(QPaintDevice *) override
+    {
+        setActive(true);
+        return true;
+    }
+    bool end() override
+    {
+        setActive(false);
+        return true;
+    }
+    Type type() const override
+    {
+        return User;
+    }
+    void updateState(const QPaintEngineState &state) override
+    {
+        if (state.state() & DirtyPen) {
+            pen = state.pen();
+        }
+        if (state.state() & DirtyTransform) {
+            transform = state.transform();
+        }
+    }
+    void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override { }
+    void drawPath(const QPainterPath &) override { }
+    void drawRects(const QRectF *, int) override { }
+    void drawLines(const QLineF *lines, int count) override
+    {
+        for (int i = 0; i < count; ++i) {
+            const auto line = transform.map(lines[i]);
+            if (std::abs(line.x1() - line.x2()) < 1e-7 && line.length() > 100) {
+                vertical.append(qMakePair(pen.color(), line.x1()));
+            }
+        }
+    }
+    void drawTextItem(const QPointF &position, const QTextItem &item) override
+    {
+        labels.append({ item.text(),
+            transform.mapRect(
+                QRectF(position.x(), position.y() - item.ascent(), item.width(), item.ascent() + item.descent())) });
+    }
+    QPen pen;
+    QTransform transform;
+    QVector<QPair<QColor, double>> vertical;
+    QVector<TextLabel> labels;
+};
+
+class RecordingDevice final : public QPaintDevice {
+public:
+    explicit RecordingDevice(QSize size)
+        : size(size)
+    {
+    }
+    QPaintEngine *paintEngine() const override
+    {
+        return const_cast<RecordingEngine *>(&engine);
+    }
+    int metric(PaintDeviceMetric metric) const override
+    {
+        switch (metric) {
+        case PdmWidth:
+            return size.width();
+        case PdmHeight:
+            return size.height();
+        case PdmWidthMM:
+            return qRound(size.width() * 25.4 / 96);
+        case PdmHeightMM:
+            return qRound(size.height() * 25.4 / 96);
+        case PdmDepth:
+            return 32;
+        case PdmDpiX:
+        case PdmDpiY:
+        case PdmPhysicalDpiX:
+        case PdmPhysicalDpiY:
+            return 96;
+        case PdmDevicePixelRatio:
+            return 1;
+        case PdmDevicePixelRatioScaled:
+            return QPaintDevice::devicePixelRatioFScale();
+        default:
+            return 0;
+        }
+    }
+    QSize size;
+    RecordingEngine engine;
+};
+
+class GridProbe final : public Analitza::PlotsView2D {
+public:
+    using Analitza::Plotter2D::toWidget;
+    void record(QPaintDevice *device)
+    {
+        drawGrid(device);
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    GridProbe view;
+    Analitza::PlotsModel model;
+    view.setModel(&model);
+    view.resize(800, 600);
+    view.setBackgroundColor(Qt::white);
+    const QColor majorColor(QStringLiteral("#405060"));
+    view.setGridColor(majorColor);
+    view.setTicksShown(Qt::Horizontal | Qt::Vertical);
+    view.setAutoGridStyle(false);
+    view.setGridStyleHint(Analitza::Squares);
+    view.show();
+    app.processEvents();
+    auto fail = [](const char *message) {
+        std::fprintf(stderr, "FAIL: %s\n", message);
+        return 1;
+    };
+    auto setSpan = [&](double span, double x = 0, double y = 0) {
+        const double vertical = span * view.QWidget::height() / view.QWidget::width();
+        view.setViewport(QRectF(x - span / 2, y + vertical / 2, span, -vertical));
+        app.processEvents();
+    };
+    auto spacing = [&](const RecordingEngine &engine, const QColor &color) {
+        QVector<double> positions;
+        for (const auto &line : engine.vertical) {
+            if (line.first == color && line.second >= -1e-7 && line.second <= view.QWidget::width() + 1e-7) {
+                positions.append(line.second);
+            }
+        }
+        std::sort(positions.begin(), positions.end());
+        double gap = 1e100;
+        for (int i = 1; i < positions.size(); ++i) {
+            if (positions[i] - positions[i - 1] > 1e-7) {
+                gap = qMin(gap, positions[i] - positions[i - 1]);
+            }
+        }
+        return gap;
+    };
+    auto worldStep = [&](const RecordingEngine &engine) {
+        const double scale = view.toWidget(QPointF(1, 0)).x() - view.toWidget(QPointF(0, 0)).x();
+        return spacing(engine, majorColor) / scale;
+    };
+    for (double step : { 2., 1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 2e-6, 1e-6, 1e-12 }) {
+        setSpan(step * 10);
+        RecordingDevice device(view.size());
+        view.record(&device);
+        if (std::abs(worldStep(device.engine) - step) > step * 1e-8) {
+            return fail("major steps must follow 2,1,0.5,0.2,0.1");
+        }
+        const int subdivisions = std::abs(step / std::pow(10, std::floor(std::log10(step))) - 2) < 1e-8 ? 4 : 5;
+        QColor minor;
+        minor.setRed(qRound(0.4 * majorColor.red() + 0.6 * 255));
+        minor.setGreen(qRound(0.4 * majorColor.green() + 0.6 * 255));
+        minor.setBlue(qRound(0.4 * majorColor.blue() + 0.6 * 255));
+        if (std::abs(spacing(device.engine, minor) * subdivisions - spacing(device.engine, majorColor)) > 1e-6) {
+            return fail("minor grid subdivisions must match the selected major step");
+        }
+        int zeroCount = 0;
+        QVector<QRectF> numericRects;
+        for (const auto &label : device.engine.labels) {
+            bool numeric = false;
+            const double value = label.text.toDouble(&numeric);
+            if (!numeric) {
+                continue;
+            }
+            if (label.text == QStringLiteral("0")) {
+                ++zeroCount;
+            }
+            if (std::abs(value / step - std::round(value / step)) > 1e-7) {
+                return fail("numbers must align with major grid lines");
+            }
+            if (!QRectF(0, 0, view.QWidget::width(), view.QWidget::height()).contains(label.rect)) {
+                return fail("numeric labels must remain inside the graph");
+            }
+            for (const auto &other : numericRects) {
+                if (other.intersects(label.rect)) {
+                    return fail("numeric labels must not overlap");
+                }
+            }
+            numericRects.append(label.rect);
+        }
+        if (zeroCount != 1 || numericRects.size() < 5) {
+            return fail("axes must show regular numbers and a single origin label");
+        }
+    }
+    puts("PASS: painter output has 1-2-5 major steps, matching minor lines, aligned numbers and a single "
+         "nonoverlapping zero");
+    double previous = 0;
+    for (double span = 25; span > 0.08; span *= 0.97) {
+        setSpan(span);
+        RecordingDevice device(view.size());
+        view.record(&device);
+        const double step = worldStep(device.engine);
+        if (previous && (previous / step > 2.500001 || step > previous * 1.000001)) {
+            return fail("zoom must never produce the former tenfold jump");
+        }
+        previous = step;
+    }
+    for (int width : { 400, 800, 1200 }) {
+        view.resize(width, 600);
+        app.processEvents();
+        setSpan(20);
+        RecordingDevice device(view.size());
+        view.record(&device);
+        const double pixels = spacing(device.engine, majorColor);
+        if (pixels < 49 || pixels > 128) {
+            return fail("major grid density must adapt to the graph's pixel size");
+        }
+    }
+    view.resize(800, 600);
+    app.processEvents();
+    setSpan(20, 1000, 1000);
+    RecordingDevice panned(view.size());
+    view.record(&panned);
+    int pannedLabels = 0;
+    for (const auto &label : panned.engine.labels) {
+        bool numeric = false;
+        label.text.toDouble(&numeric);
+        if (numeric) {
+            ++pannedLabels;
+            if (!QRectF(0, 0, 800, 600).contains(label.rect)) {
+                return fail("panned labels must remain at visible graph edges");
+            }
+        }
+    }
+    if (pannedLabels < 4) {
+        return fail("numbers must remain useful when the origin is outside the viewport");
+    }
+    puts("PASS: continuous zoom, resizing and panning preserve usable grid density and visible labels");
+    if (qEnvironmentVariableIsSet("KALGEBRA_GRID_SCREENSHOT")) {
+        setSpan(2);
+        view.grab().save(qEnvironmentVariable("KALGEBRA_GRID_SCREENSHOT"));
+        QPalette dark = app.palette();
+        dark.setColor(QPalette::Text, QColor(QStringLiteral("#eff0f1")));
+        app.setPalette(dark);
+        view.setBackgroundColor(QColor(QStringLiteral("#141718")));
+        view.setGridColor(QColor(QStringLiteral("#3b4146")));
+        view.grab().save(qEnvironmentVariable("KALGEBRA_GRID_SCREENSHOT") + QStringLiteral("-dark.png"));
+    }
+    return 0;
+}

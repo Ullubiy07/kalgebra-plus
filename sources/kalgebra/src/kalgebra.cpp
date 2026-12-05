@@ -236,7 +236,7 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     m_graph2d = new Analitza::PlotsView2D(m_tabs);
     m_graph2d->setObjectName(QStringLiteral("main_plot2d"));
-    m_graph2d->setTicksShown(Qt::Orientation(0));
+    m_graph2d->setTicksShown(Qt::Horizontal | Qt::Vertical);
     m_graph2d->setModel(b_funcsModel);
 
     b_dock_funcs = new QDockWidget(i18n("Functions"), this);
