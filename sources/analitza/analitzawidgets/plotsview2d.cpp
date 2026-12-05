@@ -209,7 +209,10 @@ void PlotsView2D::mousePressEvent(QMouseEvent *e)
 {
     if(!m_readonly && (e->button()==Qt::LeftButton || e->button()==Qt::MiddleButton)) {
         last = press = e->pos();
-        ant = toViewport(e->pos());
+        m_panStart = e->position();
+        m_panViewport = lastUserViewport();
+        m_panUnitsPerPixel = QPointF(currentViewport().width() / QWidget::width(),
+                                    currentViewport().height() / QWidget::height());
         if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && !(e->modifiers()&Qt::ControlModifier)))
             mode=Pan;
         else if(e->button()==Qt::LeftButton)
@@ -252,20 +255,26 @@ void PlotsView2D::mouseReleaseEvent(QMouseEvent *e)
     }
     
     mode = None;
-    this->repaint();
+    update();
 }
 
 void PlotsView2D::mouseMoveEvent(QMouseEvent *e)
 {
     cursorPos = e->pos();
+    if (!m_readonly && mode == Pan) {
+        // Anchor to the press position, retaining fractional Wayland coordinates.
+        // Incremental integer deltas lose precision at fractional display scales.
+        const QPointF delta = e->position() - m_panStart;
+        const QPointF offset(-delta.x() * m_panUnitsPerPixel.x(),
+                             -delta.y() * m_panUnitsPerPixel.y());
+        setViewport(m_panViewport.translated(offset));
+        return;
+    }
+
     QPair<QPointF, QString> img=calcImage(fromWidget(e->pos()));
     mark=img.first;
     
-    if(!m_readonly && mode==Pan && ant != toViewport(e->pos())){
-        moveViewport(e->pos() - press);
-        
-        press = e->pos();
-    } else if(e->buttons()&Qt::LeftButton) {
+    if(e->buttons()&Qt::LeftButton) {
         last = e->pos();
     } else if(e->buttons()==0) {
         if(img.second.isEmpty()) {
@@ -275,7 +284,7 @@ void PlotsView2D::mouseMoveEvent(QMouseEvent *e)
             sendStatus(img.second);
     }
     
-    this->repaint();
+    update();
 }
 
 void PlotsView2D::keyPressEvent(QKeyEvent * e)

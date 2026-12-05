@@ -84,7 +84,7 @@ public:
 
 public Q_SLOTS:
     /** Marks the image as dirty and repaints everything. */
-    void forceRepaint() override { valid=false; repaint(); }
+    void forceRepaint() override { valid=false; update(); }
 
     /** Sets the viewport to a default viewport. */
     void resetViewport() { setViewport(defViewport); }
@@ -163,7 +163,9 @@ private:
     QPoint press; QPoint last;
     
     //presentation
-    QPointF ant;
+    QPointF m_panStart;
+    QPointF m_panUnitsPerPixel;
+    QRectF m_panViewport;
     QRectF defViewport;
         
     void sendStatus(const QString& msg) { Q_EMIT status(msg); }

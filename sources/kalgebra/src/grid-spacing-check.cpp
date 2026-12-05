@@ -113,10 +113,20 @@ public:
 
 class GridProbe final : public Analitza::PlotsView2D {
 public:
+    int paintCount = 0;
     using Analitza::Plotter2D::toWidget;
     void record(QPaintDevice *device)
     {
         drawGrid(device);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == this && event->type() == QEvent::Paint) {
+            ++paintCount;
+        }
+        return QWidget::eventFilter(watched, event);
     }
 };
 
@@ -124,6 +134,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     GridProbe view;
+    view.installEventFilter(&view);
     Analitza::PlotsModel model;
     view.setModel(&model);
     view.resize(800, 600);
@@ -148,6 +159,34 @@ int main(int argc, char **argv)
     if (view.definedViewport() != initialViewport) {
         return fail("Reset View must restore the closer initial zoom");
     }
+    app.processEvents();
+    const int paintsBefore = view.paintCount;
+    const QPointF pressPosition(250.25, 200.25);
+    auto sendMouse = [&](QEvent::Type type, QPointF position, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, position, position, button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(&view, &event);
+    };
+    const QRectF panViewport = view.currentViewport();
+    sendMouse(QEvent::MouseButtonPress, pressPosition, Qt::LeftButton, Qt::LeftButton);
+    for (double offset : { 0.125, 0.25, 100.375, -80.25, 0.125, 0.0 }) {
+        const QPointF delta(offset, offset * 0.5);
+        sendMouse(QEvent::MouseMove, pressPosition + delta, Qt::NoButton, Qt::LeftButton);
+        const QPointF expected(-delta.x() * panViewport.width() / view.QWidget::width(),
+                               -delta.y() * panViewport.height() / view.QWidget::height());
+        const QPointF actual = view.definedViewport().topLeft() - initialViewport.topLeft();
+        if (QLineF(expected, actual).length() > 1e-10) {
+            return fail("panning must retain fractional coordinates and return exactly to its anchor");
+        }
+    }
+    sendMouse(QEvent::MouseButtonRelease, pressPosition, Qt::LeftButton, Qt::NoButton);
+    if (view.paintCount != paintsBefore) {
+        return fail("mouse events must schedule painting instead of rendering synchronously for every event");
+    }
+    app.processEvents();
+    if (view.paintCount != paintsBefore + 1) {
+        return fail("a burst of pan events must coalesce into one paint");
+    }
+    puts("PASS: fractional back-and-forth panning follows the pointer without drift or duplicate paints");
     auto setSpan = [&](double span, double x = 0, double y = 0) {
         const double vertical = span * view.QWidget::height() / view.QWidget::width();
         view.setViewport(QRectF(x - span / 2, y + vertical / 2, span, -vertical));
