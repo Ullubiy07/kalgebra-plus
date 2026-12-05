@@ -3,8 +3,12 @@
 #include <KLocalizedString>
 #include <QAbstractItemView>
 #include <QAction>
+#include <QApplication>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QFrame>
@@ -12,6 +16,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -20,6 +26,7 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <analitza/analyzer.h>
 #include <analitza/expression.h>
@@ -31,6 +38,10 @@
 #include <cmath>
 #include <memory>
 
+namespace {
+const QString rowMimeType = QStringLiteral("application/x-kalgebra-formula-row");
+}
+
 class FormulaRow : public QFrame {
 public:
     FormulaRow(FormulaList *owner)
@@ -38,6 +49,8 @@ public:
         , list(owner)
     {
         setFrameShape(QFrame::NoFrame);
+        setAcceptDrops(true);
+        setProperty("formula_row_id", QUuid::createUuid().toByteArray());
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(5, 6, 5, 7);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
@@ -176,8 +189,26 @@ public:
         textEditor->installEventFilter(list);
         inputModes->addWidget(textEditor);
         rowLayout->addWidget(inputModes, 1);
-        rowLayout->addWidget(colorButton, 0, Qt::AlignVCenter);
-        rowLayout->addWidget(optionsButton, 0, Qt::AlignVCenter);
+        auto *controls = new QFrame(this);
+        controls->setObjectName(QStringLiteral("row_drag_handle"));
+        controls->setAutoFillBackground(true);
+        controls->setBackgroundRole(QPalette::AlternateBase);
+        controls->setCursor(Qt::OpenHandCursor);
+        controls->setToolTip(i18n("Drag to reorder"));
+        auto *controlsLayout = new QHBoxLayout(controls);
+        controlsLayout->setContentsMargins(5, 6, 3, 6);
+        controlsLayout->setSpacing(3);
+        controlsLayout->addWidget(colorButton, 0, Qt::AlignVCenter);
+        controlsLayout->addWidget(optionsButton, 0, Qt::AlignVCenter);
+        rowLayout->addWidget(controls);
+        for (auto *handle : { static_cast<QWidget *>(controls), static_cast<QWidget *>(colorButton),
+                 static_cast<QWidget *>(optionsButton) }) {
+            handle->installEventFilter(this);
+        }
+        textEditor->setAcceptDrops(false);
+        for (auto *child : formulaEditor->findChildren<QWidget *>()) {
+            child->setAcceptDrops(false);
+        }
         connect(formulaEditor, &FormulaInput::focused, this, [this] {
             list->setActiveRow(this);
         });
@@ -224,6 +255,83 @@ public:
         QColor separator = palette().color(QPalette::Text);
         separator.setAlpha(85);
         painter.fillRect(0, height() - 1, width(), 1, separator);
+        if (dropPosition != 0) {
+            painter.fillRect(0, dropPosition < 0 ? 0 : height() - 3, width(), 3, palette().color(QPalette::Highlight));
+        }
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                dragStart = mouse->globalPosition().toPoint();
+                dragArmed = true;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            dragArmed = false;
+        } else if (event->type() == QEvent::MouseMove && dragArmed) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (!(mouse->buttons() & Qt::LeftButton)) {
+                dragArmed = false;
+                return false;
+            }
+            if ((mouse->globalPosition().toPoint() - dragStart).manhattanLength()
+                >= QApplication::startDragDistance()) {
+                dragArmed = false;
+                if (auto *button = qobject_cast<QAbstractButton *>(watched)) {
+                    button->setDown(false);
+                }
+                auto *data = new QMimeData;
+                data->setData(rowMimeType, property("formula_row_id").toByteArray());
+                QDrag drag(this);
+                drag.setMimeData(data);
+                drag.setPixmap(grab());
+                drag.setHotSpot(mapFromGlobal(dragStart));
+                drag.exec(Qt::MoveAction);
+                return true;
+            }
+        }
+        return QFrame::eventFilter(watched, event);
+    }
+
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        if (list->draggedRow(event->mimeData())) {
+            event->setDropAction(Qt::MoveAction);
+            event->accept();
+        }
+    }
+
+    void dragMoveEvent(QDragMoveEvent *event) override
+    {
+        auto *source = list->draggedRow(event->mimeData());
+        if (!source) {
+            return;
+        }
+        dropPosition = source == this ? 0 : (event->position().y() < height() / 2 ? -1 : 1);
+        update();
+        event->setDropAction(Qt::MoveAction);
+        event->accept();
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent *event) override
+    {
+        dropPosition = 0;
+        update();
+        event->accept();
+    }
+
+    void dropEvent(QDropEvent *event) override
+    {
+        auto *source = list->draggedRow(event->mimeData());
+        if (source) {
+            list->moveRow(source, this, event->position().y() < height() / 2);
+            event->setDropAction(Qt::MoveAction);
+            event->accept();
+        }
+        dropPosition = 0;
+        update();
     }
     bool event(QEvent *event) override
     {
@@ -262,6 +370,9 @@ public:
     QLineEdit *fromInput, *toInput;
     QLabel *errorLabel;
     QTimer *updateTimer;
+    QPoint dragStart;
+    bool dragArmed = false;
+    int dropPosition = 0;
 };
 
 FormulaList::FormulaList(
@@ -293,21 +404,6 @@ FormulaList::FormulaList(
         }
         functionSelector->setCurrentIndex(0);
     });
-    const QList<QPair<QString, QString>> insertionButtons = { { QStringLiteral("a/b"),
-                                                                  QStringLiteral("\\frac{#?}{#?}") },
-        { QStringLiteral("x²"), QStringLiteral("{#0}^{#?}") }, { QStringLiteral("√"), QStringLiteral("\\sqrt{#0}") },
-        { QStringLiteral("sin"), QStringLiteral("\\sin\\left(#0\\right)") },
-        { QStringLiteral("cos"), QStringLiteral("\\cos\\left(#0\\right)") },
-        { QStringLiteral("π"), QStringLiteral("\\pi") } };
-    for (const auto &item : insertionButtons) {
-        auto *button = new QToolButton(this);
-        button->setText(item.first);
-        button->setFocusPolicy(Qt::NoFocus);
-        toolbarLayout->addWidget(button);
-        connect(button, &QToolButton::clicked, this, [this, item] {
-            insertIntoActiveRow(item.second, false);
-        });
-    }
     auto *add = new QToolButton(this);
     add->setText(QStringLiteral("+"));
     add->setToolTip(i18n("Add function"));
@@ -323,6 +419,9 @@ FormulaList::FormulaList(
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll);
     auto *body = new QWidget(this);
+    body->setObjectName(QStringLiteral("formula_rows_body"));
+    body->setAcceptDrops(true);
+    body->installEventFilter(this);
     m_rowsLayout = new QVBoxLayout(body);
     m_rowsLayout->setContentsMargins(0, 0, 0, 0);
     m_rowsLayout->setSpacing(0);
@@ -478,6 +577,9 @@ void FormulaList::updatePlotForRow(FormulaRow *row)
 
 void FormulaList::removeRow(FormulaRow *row)
 {
+    if (m_rows.size() <= 1) {
+        return;
+    }
     QScopedValueRollback<bool> guard(m_updatingModel, true);
     const auto index = m_plotModel->indexForName(row->plotName);
     if (index.isValid()) {
@@ -527,6 +629,21 @@ void FormulaList::removeEmptyRow(FormulaRow *row)
 
 bool FormulaList::eventFilter(QObject *watched, QEvent *event)
 {
+    // The unused space below the last block is also a target: drop there to
+    // move a row to the end, including when there are manually added empty rows.
+    if (watched->objectName() == QStringLiteral("formula_rows_body")) {
+        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop) {
+            auto *drop = static_cast<QDropEvent *>(event);
+            if (auto *row = draggedRow(drop->mimeData())) {
+                if (event->type() == QEvent::Drop && !m_rows.isEmpty()) {
+                    moveRow(row, m_rows.last(), false);
+                }
+                drop->setDropAction(Qt::MoveAction);
+                drop->accept();
+                return true;
+            }
+        }
+    }
     if (event->type() == QEvent::FocusIn) {
         for (auto *row : m_rows) {
             if (row->textEditor == watched) {
@@ -557,6 +674,34 @@ bool FormulaList::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+FormulaRow *FormulaList::draggedRow(const QMimeData *data) const
+{
+    const QByteArray id = data->data(rowMimeType);
+    if (id.isEmpty()) {
+        return nullptr;
+    }
+    for (auto *row : m_rows) {
+        if (row->property("formula_row_id").toByteArray() == id) {
+            return row;
+        }
+    }
+    return nullptr;
+}
+
+void FormulaList::moveRow(FormulaRow *row, FormulaRow *target, bool before)
+{
+    if (row == target || !m_rows.contains(row) || !m_rows.contains(target)) {
+        return;
+    }
+    m_rows.removeOne(row);
+    const int destination = m_rows.indexOf(target) + (before ? 0 : 1);
+    m_rows.insert(destination, row);
+    m_rowsLayout->removeWidget(row);
+    m_rowsLayout->insertWidget(destination, row);
+    // Keep the existing widgets and graph objects: dragging must not reload the
+    // editor, reset its formula/range, or create another WebEngine process.
 }
 
 void FormulaList::focusAdjacentRow(FormulaRow *row, int direction)

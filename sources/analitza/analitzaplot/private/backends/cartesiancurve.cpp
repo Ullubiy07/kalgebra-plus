@@ -209,30 +209,44 @@ void FunctionCartesian::calculateValues(double l_lim, double r_lim)
     points.clear();
     points.reserve(m_resolution);
 
-    double step = double((-l_lim+r_lim)/m_resolution);
-    bool jumping=true;
-    for(double x=l_lim; x<r_lim-step; x+=step) {
+    const double step = (r_lim - l_lim) / m_resolution;
+    int segmentStart = 0;
+    for (double x = l_lim; x < r_lim - step; x += step) {
         arg()->setValue(x);
-        Analitza::Cn y = analyzer->calculateLambda().toReal();
-        QPointF p(x, y.value());
-        bool ch=addPoint(p);
+        const Analitza::Expression result = analyzer->calculateLambda();
+        if (!result.isCorrect() || !result.isReal()) {
+            segmentStart = points.size();
+            continue;
+        }
+        const Analitza::Cn y = result.toReal();
+        if (y.isComplex() || !std::isfinite(y.value())) {
+            segmentStart = points.size();
+            continue;
+        }
 
-        bool jj=jumping;
-        jumping=false;
-        if(ch && !jj) {
-//          if(!jumps.isEmpty()) qDebug() << "popopo" << jumps.last() << points.count();
-            double prevY=points[points.count()-2].y();
-            if(y.format()!=Analitza::Cn::Real && prevY!=y.value()) {
-                jumps.append(points.count()-1);
-                jumping=true;
-            } else if(points.count()>3 && traverse(points[points.count()-3].y(), prevY, y.value())) {
-                optimizeJump();
-                jumps.append(points.count()-1);
-                jumping=true;
+        const QPointF point(x, y.value());
+        // Start each continuous piece independently: addPoint may replace its last
+        // point, so it must not compare points on opposite sides of a domain gap.
+        if (points.size() - segmentStart < 2) {
+            if (points.size() == segmentStart && !points.isEmpty()) {
+                jumps.append(points.size());
             }
+            points.append(point);
+            continue;
+        }
+        if (!addPoint(point)) {
+            continue;
+        }
+
+        const double previousY = points[points.size() - 2].y();
+        if (y.format() != Analitza::Cn::Real && previousY != y.value()) {
+            jumps.append(points.size() - 1);
+        } else if (points.size() - segmentStart > 3
+            && traverse(points[points.size() - 3].y(), previousY, y.value())) {
+            optimizeJump();
+            jumps.append(points.size() - 1);
         }
     }
-//  qDebug() << "juuuumps" << m_jumps << resolution();
 }
 
 QPair<QPointF, QString> FunctionX::image(const QPointF& p)

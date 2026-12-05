@@ -6,14 +6,18 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QThread>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QWebEnginePage>
 #include <QWebEngineView>
 #include <analitza/variables.h>
@@ -21,6 +25,7 @@
 #include <analitzagui/plotsview2d.h>
 #include <analitzaplot/planecurve.h>
 #include <analitzaplot/plotsmodel.h>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 int main(int argc, char **argv)
@@ -121,6 +126,55 @@ int main(int argc, char **argv)
         return 15;
     }
     puts("PASS: From/To restrict actual curve samples; reversed and invalid bounds disable OK");
+    editor.setFunction(QStringLiteral("x^(1/2)"));
+    std::unique_ptr<Analitza::PlaneCurve> root(editor.createFunction());
+    // Disable the legacy editor's interval before testing the full domain.
+    root->clearIntervals();
+    root->update(QRectF(-4, 10, 8, -20));
+    if (root->points().isEmpty()) {
+        std::fprintf(stderr, "FAIL: square root lost its real branch\n");
+        return 16;
+    }
+    for (const auto &point : root->points()) {
+        if (point.x() < -1e-10 || !std::isfinite(point.y()) || std::abs(point.y() * point.y() - point.x()) > 1e-8) {
+            std::fprintf(stderr, "FAIL: square root drew a non-real sample\n");
+            return 17;
+        }
+    }
+    root->update(QRectF(-4, 10, 3, -20));
+    if (!root->points().isEmpty()) {
+        std::fprintf(stderr, "FAIL: square root must be empty in a negative-only viewport\n");
+        return 18;
+    }
+    root->update(QRectF(0, 10, 4, -20));
+    if (root->points().isEmpty() || root->points().first() != QPointF(0, 0)) {
+        std::fprintf(stderr, "FAIL: square root must retain its valid origin\n");
+        return 19;
+    }
+    editor.setFunction(QStringLiteral("(x^2-1)^(1/2)"));
+    std::unique_ptr<Analitza::PlaneCurve> splitRoot(editor.createFunction());
+    splitRoot->clearIntervals();
+    splitRoot->update(QRectF(-4, 10, 8, -20));
+    bool crossedGap = false;
+    for (int i = 1; i < splitRoot->points().size(); ++i) {
+        const auto &previous = splitRoot->points()[i - 1];
+        const auto &current = splitRoot->points()[i];
+        if (previous.x() < 0 && current.x() > 0) {
+            crossedGap = true;
+            if (!splitRoot->jumps().contains(i)) {
+                std::fprintf(stderr, "FAIL: root branches must not connect across an undefined interval\n");
+                return 20;
+            }
+        }
+        if (std::abs(current.x()) < 1 - 1e-10 || !std::isfinite(current.y())) {
+            return 21;
+        }
+    }
+    if (!crossedGap) {
+        std::fprintf(stderr, "FAIL: both real branches must remain visible\n");
+        return 22;
+    }
+    puts("PASS: square roots exclude negative arguments, retain zero and break lines across domain gaps");
     auto *list = window.findChild<FormulaList *>(QStringLiteral("formula_list"));
     auto *model = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     auto fail = [](const char *message) {
@@ -374,16 +428,15 @@ int main(int argc, char **argv)
         return fail("last graph did not clear");
     }
     key(last, QStringLiteral("Backspace"));
-    if (!wait([&] {
-            return inputs().isEmpty();
-        })) {
-        return fail("deleting the only empty row must leave no replacement");
+    settle();
+    if (inputs().size() != 1 || inputs().first() != last) {
+        return fail("Backspace must preserve the only remaining row");
     }
-    add->click();
-    if (!wait([&] {
-            return inputs().size() == 1 && inputs().first()->isReady();
-        })) {
-        return fail("Add must restore an input after deleting all rows");
+    auto *removeLast = rowWidget(last)->findChild<QAction *>(QStringLiteral("row_remove"));
+    removeLast->trigger();
+    settle();
+    if (inputs().size() != 1 || inputs().first() != last) {
+        return fail("the menu must also preserve the only remaining row");
     }
     editor.setName(QStringLiteral("external"));
     from->setText(QStringLiteral("0"));
@@ -398,8 +451,65 @@ int main(int argc, char **argv)
     if (!range || !range->isChecked() || !upper || upper->text() != QStringLiteral("2")) {
         return fail("external graph must keep its interval");
     }
-    puts("PASS: empty rows persist, Down appends only after filled inputs, Backspace removes only its empty row, focus "
-         "returns to a neighbour and Add restores an empty list");
+    auto *body = list->findChild<QWidget *>(QStringLiteral("formula_rows_body"));
+    auto *rowsLayout = qobject_cast<QVBoxLayout *>(body->layout());
+    auto *emptyRow = rowWidget(last);
+    auto dropRow = [&](QWidget *source, QWidget *target, bool before) {
+        QMimeData data;
+        data.setData(
+            QStringLiteral("application/x-kalgebra-formula-row"), source->property("formula_row_id").toByteArray());
+        const QPoint position(10, before ? 1 : target->height() - 1);
+        QDragEnterEvent enter(position, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &enter);
+        QDropEvent drop(position, Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &drop);
+        settle();
+        return enter.isAccepted() && drop.isAccepted();
+    };
+    const auto *curveBeforeDrag = model->index(0).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>();
+    if (!dropRow(imported, emptyRow, true) || rowsLayout->itemAt(0)->widget() != imported || inputs().size() != 2
+        || !range->isChecked() || upper->text() != QStringLiteral("2")) {
+        return fail("dragging must reorder existing blocks without resetting formulas or ranges");
+    }
+    if (model->index(0).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>() != curveBeforeDrag) {
+        return fail("dragging must preserve the existing plot object");
+    }
+    if (!dropRow(imported, body, false) || rowsLayout->itemAt(1)->widget() != imported) {
+        return fail("dropping into unused space must move a block to the end");
+    }
+    if (!dropRow(imported, emptyRow, true)) {
+        return fail("moving a block back must work");
+    }
+    auto *importedInput = imported->findChild<FormulaInput *>();
+    if (!wait([&] {
+            return importedInput->isReady();
+        })) {
+        return fail("the imported formula editor did not become ready");
+    }
+    importedInput->focusEditor();
+    key(importedInput, QStringLiteral("ArrowDown"));
+    settle();
+    bool reorderedFocusChecked = false;
+    bool reorderedFocusValid = false;
+    pageFor(last)->runJavaScript(QStringLiteral("field.hasFocus()"), [&](const QVariant &value) {
+        reorderedFocusChecked = true;
+        reorderedFocusValid = value.toBool();
+    });
+    if (!wait([&] {
+            return reorderedFocusChecked;
+        })
+        || !reorderedFocusValid) {
+        return fail("keyboard navigation must follow the reordered blocks");
+    }
+    for (auto *button : list->findChildren<QToolButton *>()) {
+        if (QStringList { QStringLiteral("a/b"), QStringLiteral("x²"), QStringLiteral("√"), QStringLiteral("sin"),
+                QStringLiteral("cos"), QStringLiteral("π") }
+                .contains(button->text())) {
+            return fail("the shared toolbar must not contain removed template buttons");
+        }
+    }
+    puts("PASS: blocks reorder without recreating editors; ranges and plots survive, navigation follows their order");
+    puts("PASS: empty rows persist, Backspace removes only its row, and the final row cannot be removed");
     puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");
     puts("PASS: Enter follows Down navigation in Formula and Text modes without appending after empty rows");
     return 0;

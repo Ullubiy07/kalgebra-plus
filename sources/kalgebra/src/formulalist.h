@@ -8,6 +8,7 @@ class PlotsModel;
 class Variables;
 }
 class QVBoxLayout;
+class QMimeData;
 class FormulaRow;
 class FormulaList : public QWidget {
     Q_OBJECT
@@ -27,6 +28,8 @@ private:
     void updatePlotForRow(FormulaRow *row);
     void removeRow(FormulaRow *row);
     void removeEmptyRow(FormulaRow *row);
+    FormulaRow *draggedRow(const QMimeData *data) const;
+    void moveRow(FormulaRow *row, FormulaRow *target, bool before);
     Analitza::PlotsModel *m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
     QVBoxLayout *m_rowsLayout;
