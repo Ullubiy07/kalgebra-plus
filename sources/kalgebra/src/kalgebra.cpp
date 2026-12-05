@@ -419,8 +419,11 @@ KAlgebra::KAlgebra(QWidget *parent)
     //     connect(b_funcsModel, SIGNAL(functionRemoved(QString)),
     //             c_results, SLOT(removeVariable(QString)));
 
+    m_tabs->setTabVisible(m_tabs->indexOf(console), false);
+    c_menu->menuAction()->setVisible(false);
+    m_tabs->setCurrentWidget(m_graph2d);
     connect(m_tabs, &QTabWidget::currentChanged, this, &KAlgebra::tabChanged);
-    tabChanged(0);
+    tabChanged(m_tabs->currentIndex());
 }
 
 KAlgebra::~KAlgebra()
