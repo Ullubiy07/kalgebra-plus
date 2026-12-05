@@ -2,6 +2,7 @@
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QLineF>
 #include <QMouseEvent>
 #include <QRegularExpression>
@@ -200,9 +201,83 @@ int main(int argc, char **argv)
     }
     puts("PASS: vertical curves, origin, intervals, domain gaps, hiding/removal, empty-space pan and Ctrl zoom remain "
          "safe");
+    auto hoverIntersection = [&](QPointF expected) {
+        const int before = traceReports;
+        mouse(QEvent::MouseMove, view.toWidget(expected), Qt::NoButton, Qt::NoButton);
+        return traceReports == before + 1 && QLineF(traced, expected).length() < 0.002;
+    };
+    auto noIntersection = [&](QPointF point) {
+        const int before = traceReports;
+        mouse(QEvent::MouseMove, view.toWidget(point), Qt::NoButton, Qt::NoButton);
+        return traceReports == before;
+    };
+    model.setResolution(3328);
+    add(QStringLiteral("x->x^2"), blue);
+    auto *line = add(QStringLiteral("x->x+2"), Qt::red);
+    click(QPointF(0.5, 0.25));
+    if (!hoverIntersection(QPointF(-1, 1)) || !hoverIntersection(QPointF(2, 4))) {
+        return fail("selecting a curve must expose both crossings and show coordinates on hover");
+    }
+    line->setVisible(false);
+    app.processEvents();
+    if (!noIntersection(QPointF(-1, 1))) {
+        return fail("hidden curves must not retain intersection markers");
+    }
+    line->setVisible(true);
+    app.processEvents();
+    if (!hoverIntersection(QPointF(-1, 1))) {
+        return fail("restoring curve visibility must restore its intersections");
+    }
+    model.removeRow(1);
+    add(QStringLiteral("x->x+3"), Qt::red);
+    const double intersectionX = (1 - std::sqrt(13.0)) / 2;
+    if (!hoverIntersection(QPointF(intersectionX, intersectionX + 3)) || !noIntersection(QPointF(-1, 1))) {
+        return fail("changing another graph must update its intersections with the selected curve");
+    }
+    model.clear();
+    add(QStringLiteral("x->4"), blue);
+    add(QStringLiteral("x->x"), Qt::red);
+    add(QStringLiteral("x->-x"), Qt::green);
+    click(QPointF(2, 4));
+    if (!noIntersection(QPointF(0, 0)) || !hoverIntersection(QPointF(4, 4)) || !hoverIntersection(QPointF(-4, 4))) {
+        return fail("markers must concern the selected curve, not crossings between other curves");
+    }
+    model.clear();
+    add(QStringLiteral("x->1/x"), blue);
+    add(QStringLiteral("x->0"), Qt::red);
+    click(QPointF(1, 1));
+    if (!noIntersection(QPointF(0, 0))) {
+        return fail("an asymptote must not create a false intersection");
+    }
+    model.clear();
+    add(QStringLiteral("x->x^2"), blue);
+    add(QStringLiteral("x->x*x"), Qt::red);
+    click(QPointF(0.5, 0.25));
+    if (!noIntersection(QPointF(1, 1))) {
+        return fail("coincident curves must not become a row of false intersection points");
+    }
+    model.clear();
+    add(QStringLiteral("x->x^2"), blue);
+    add(QStringLiteral("x->x+2"), Qt::red);
+    click(QPointF(0.5, 0.25));
+    if (!hoverIntersection(QPointF(-1, 1))) {
+        return fail("intersection coordinates must remain available before focus changes");
+    }
+    {
+        QLineEdit editor(&view);
+        editor.move(10, 10);
+        editor.show();
+        editor.setFocus();
+        app.processEvents();
+        if (selection.currentIndex().isValid()) {
+            return fail("moving focus into an editor must dismiss curve tracing and intersection markers");
+        }
+    }
+    puts("PASS: selected-curve intersections support hover coordinates, visibility/geometry updates and focus loss; "
+         "unrelated crossings, asymptotes and coincident curves are excluded");
     if (qEnvironmentVariableIsSet("KALGEBRA_TRACE_SCREENSHOT")) {
-        add(QStringLiteral("x->x^2"), blue);
-        click(QPointF(1.5, 2.25));
+        click(QPointF(0.5, 0.25));
+        hoverIntersection(QPointF(-1, 1));
         view.grab().save(qEnvironmentVariable("KALGEBRA_TRACE_SCREENSHOT"));
     }
     return 0;

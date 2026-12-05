@@ -86,7 +86,12 @@ public:
 
 public Q_SLOTS:
     /** Marks the image as dirty and repaints everything. */
-    void forceRepaint() override { valid=false; update(); }
+    void forceRepaint() override
+    {
+        valid = false;
+        m_intersectionsDirty = true;
+        update();
+    }
 
     /** Sets the viewport to a default viewport. */
     void resetViewport() { setViewport(defViewport); }
@@ -151,6 +156,8 @@ private:
     void moveTrace(const QPointF &position);
     void clearTrace();
     void paintTrace(QPainter &painter);
+    void updateIntersections();
+    int intersectionAt(const QPointF &position) const;
     
     //painting
     QPixmap buffer;
@@ -160,9 +167,13 @@ private:
     QPersistentModelIndex m_traceIndex;
     QPointF m_tracePoint;
     bool m_hasTrace = false;
+    QVector<QPointF> m_intersections;
+    bool m_intersectionsDirty = true;
+    int m_hoveredIntersection = -1;
     
     //events
     bool event(QEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
     void paintEvent( QPaintEvent * ) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
