@@ -25,6 +25,8 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QTimer>
 #include <QToolButton>
 #include <QUuid>
@@ -43,6 +45,33 @@ namespace {
 const QString rowMimeType = QStringLiteral("application/x-kalgebra-formula-row");
 }
 
+class GraphColorButton final : public QPushButton {
+public:
+    explicit GraphColorButton(QWidget *parent)
+        : QPushButton(parent)
+    {
+    }
+
+    void setColor(const QColor &color)
+    {
+        m_color = color;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(m_color, 1.5));
+        painter.setBrush(isChecked() ? QBrush(m_color) : Qt::NoBrush);
+        painter.drawEllipse(QRectF(rect()).adjusted(1, 1, -1, -1));
+    }
+
+private:
+    QColor m_color;
+};
+
 class FormulaRow : public QFrame {
 public:
     FormulaRow(FormulaList *owner)
@@ -50,6 +79,8 @@ public:
         , list(owner)
     {
         setFrameShape(QFrame::NoFrame);
+        setAutoFillBackground(true);
+        setBackgroundRole(QPalette::Base);
         setAcceptDrops(true);
         setProperty("formula_row_id", QUuid::createUuid().toByteArray());
         auto *layout = new QHBoxLayout(this);
@@ -67,7 +98,7 @@ public:
         visibilityAction->setCheckable(true);
         visibilityAction->setChecked(true);
 
-        colorButton = new QPushButton(this);
+        colorButton = new GraphColorButton(this);
         colorButton->setFixedSize(20, 20);
         colorButton->setCheckable(true);
         colorButton->setChecked(true);
@@ -184,8 +215,8 @@ public:
         textEditor->setFixedHeight(58);
         textEditor->installEventFilter(list);
         inputModes->addWidget(textEditor);
-        auto *editorLayout = new QVBoxLayout;
-        editorLayout->setContentsMargins(6, 3, 4, 3);
+        editorLayout = new QVBoxLayout;
+        editorLayout->setContentsMargins(6, 3, 0, 3);
         editorLayout->addWidget(inputModes);
         contentLayout->addLayout(editorLayout);
         auto *controls = new QFrame(this);
@@ -224,6 +255,13 @@ public:
         });
     }
 
+    void setControlsOnLeft(bool onLeft)
+    {
+        auto *rowLayout = qobject_cast<QHBoxLayout *>(layout());
+        rowLayout->setDirection(onLeft ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+        editorLayout->setContentsMargins(onLeft ? 0 : 6, 3, onLeft ? 6 : 0, 3);
+    }
+
     void createRangeInputs(QVBoxLayout *layout)
     {
         rangeInputs = new QWidget(this);
@@ -256,8 +294,13 @@ public:
         separator.setAlpha(85);
         painter.fillRect(0, height() - 1, width(), 1, separator);
         if (list->m_activeRow == this) {
-            painter.setPen(palette().color(QPalette::Highlight));
-            painter.drawRect(rect().adjusted(0, 0, -1, -1));
+            const QColor outline = palette().color(QPalette::Highlight);
+            // Fill inside the widget instead of clipping a stroke at its edges.
+            // Two logical pixels also align evenly at a 150% display scale.
+            painter.fillRect(0, 0, width(), 2, outline);
+            painter.fillRect(0, height() - 2, width(), 2, outline);
+            painter.fillRect(0, 0, 2, height(), outline);
+            painter.fillRect(width() - 2, 0, 2, height(), outline);
         }
         if (dropPosition != 0) {
             painter.fillRect(0, dropPosition < 0 ? 0 : height() - 3, width(), 3, palette().color(QPalette::Highlight));
@@ -356,20 +399,18 @@ public:
 
     void updateColorButton()
     {
-        colorButton->setStyleSheet(
-            QStringLiteral("QPushButton{border:2px solid "
-                           "%1;border-radius:10px;background:transparent}QPushButton:checked{background:%1}")
-                .arg(color.name()));
+        colorButton->setColor(color);
     }
     FormulaList *list;
     QString plotName, expressionText;
     bool hasContent = false;
     QColor color;
     QAction *visibilityAction, *rangeAction;
-    QPushButton *colorButton;
+    GraphColorButton *colorButton;
     FormulaInput *formulaEditor;
     Analitza::ExpressionEdit *textEditor;
     QStackedWidget *inputModes;
+    QVBoxLayout *editorLayout;
     QWidget *rangeInputs;
     QLineEdit *fromInput, *toInput;
     QLabel *errorLabel;
@@ -400,33 +441,37 @@ FormulaList::FormulaList(
     functionSelector->addItems(names);
     functionSelector->view()->setMinimumWidth(
         qMax(180, functionSelector->fontMetrics().horizontalAdvance(QStringLiteral("Functions")) + 55));
-    functionSelector->setMinimumContentsLength(8);
-    toolbarLayout->addWidget(functionSelector);
+    QStyleOptionComboBox comboStyle;
+    comboStyle.initFrom(functionSelector);
+    comboStyle.frame = true;
+    const QFontMetrics metrics = functionSelector->fontMetrics();
+    const QSize labelSize(metrics.horizontalAdvance(i18n("Functions")), metrics.height());
+    functionSelector->setFixedWidth(functionSelector->style()
+            ->sizeFromContents(QStyle::CT_ComboBox, &comboStyle, labelSize, functionSelector)
+            .width());
     connect(functionSelector, &QComboBox::activated, this, [this, functionSelector](int index) {
         if (index > 0) {
             insertIntoActiveRow(functionSelector->itemText(index), true);
         }
         functionSelector->setCurrentIndex(0);
     });
-    auto *add = new QToolButton(this);
-    add->setText(QStringLiteral("+"));
-    add->setToolTip(i18n("Add function"));
-    add->setObjectName(QStringLiteral("add_formula_row"));
-    connect(add, &QToolButton::clicked, this, [this] {
-        appendEmptyRow();
-        focusAdjacentRow(m_rows.last(), 0);
-    });
     toolbarLayout->addStretch();
-    toolbarLayout->addWidget(add);
+    toolbarLayout->addWidget(functionSelector);
     layout->addLayout(toolbarLayout);
     for (auto *ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
         if (auto *dock = qobject_cast<QDockWidget *>(ancestor)) {
-            auto alignToolbar = [toolbarLayout](Qt::DockWidgetArea area) {
-                toolbarLayout->setDirection(
-                    area == Qt::LeftDockWidgetArea ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+            auto alignControls = [this, toolbarLayout](Qt::DockWidgetArea area) {
+                if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea) {
+                    return;
+                }
+                m_controlsOnLeft = area == Qt::LeftDockWidgetArea;
+                toolbarLayout->setDirection(m_controlsOnLeft ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+                for (auto *row : m_rows) {
+                    row->setControlsOnLeft(m_controlsOnLeft);
+                }
             };
-            connect(dock, &QDockWidget::dockLocationChanged, this, alignToolbar);
-            alignToolbar(dock->dockLocation());
+            connect(dock, &QDockWidget::dockLocationChanged, this, alignControls);
+            alignControls(dock->dockLocation());
             break;
         }
     }
@@ -436,6 +481,8 @@ FormulaList::FormulaList(
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll);
     auto *body = new QWidget(this);
+    body->setAutoFillBackground(true);
+    body->setBackgroundRole(QPalette::Base);
     body->setObjectName(QStringLiteral("formula_rows_body"));
     body->setAcceptDrops(true);
     body->installEventFilter(this);
@@ -465,6 +512,7 @@ FormulaList::FormulaList(
 void FormulaList::appendEmptyRow()
 {
     auto *row = new FormulaRow(this);
+    row->setControlsOnLeft(m_controlsOnLeft);
     m_rows.append(row);
     if (!m_activeRow) {
         m_activeRow = row;

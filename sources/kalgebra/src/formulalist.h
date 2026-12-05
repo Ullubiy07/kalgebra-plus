@@ -36,4 +36,5 @@ private:
     QList<FormulaRow *> m_rows;
     QPointer<FormulaRow> m_activeRow;
     bool m_updatingModel = false;
+    bool m_controlsOnLeft = false;
 };

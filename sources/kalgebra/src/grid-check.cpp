@@ -231,8 +231,8 @@ int main(int argc, char **argv)
                 .arg(name));
     };
     auto *add = list->findChild<QToolButton *>(QStringLiteral("add_formula_row"));
-    if (!add || inputs().size() != 1) {
-        return fail("startup must provide one initial input and an Add button");
+    if (add || inputs().size() != 1) {
+        return fail("startup must provide one initial input without an Add button");
     }
     auto *first = inputs().first();
     first->setExpression(QStringLiteral("x"));
@@ -261,8 +261,27 @@ int main(int argc, char **argv)
         || inputs().size() != 1) {
         return fail("clearing a formula must preserve its empty row");
     }
-    add->click();
-    add->click();
+    for (int count = 2; count <= 3; ++count) {
+        auto *tail = inputs().last();
+        tail->setExpression(QStringLiteral("x"));
+        if (!wait([&] {
+                return model->rowCount() == 1;
+            })) {
+            return fail("a temporary formula did not become ready for navigation");
+        }
+        key(tail, QStringLiteral("ArrowDown"));
+        if (!wait([&] {
+                return inputs().size() == count && inputs().last()->isReady();
+            })) {
+            return fail("Down must create a row without an Add button");
+        }
+        tail->setExpression(QString());
+        if (!wait([&] {
+                return model->rowCount() == 0;
+            })) {
+            return fail("clearing previous input must preserve its new neighbour");
+        }
+    }
     if (!wait([&] {
             return inputs().size() == 3 && inputs()[1]->isReady() && inputs()[2]->isReady();
         })) {
@@ -538,6 +557,23 @@ int main(int argc, char **argv)
     if (leftBorder(imported) == ordinaryBorder || leftBorder(emptyRow) == activeBorder) {
         return fail("the outline must move with the text cursor to the active row only");
     }
+    const auto activeImage = imported->grab().toImage();
+    const QColor outline = imported->palette().color(QPalette::Highlight);
+    const QList<QPoint> borderSamples
+        = { QPoint(activeImage.width() / 2, 0), QPoint(activeImage.width() / 2, activeImage.height() - 1),
+              QPoint(0, activeImage.height() / 2), QPoint(activeImage.width() - 1, activeImage.height() / 2) };
+    for (const QPoint &sample : borderSamples) {
+        if (activeImage.pixelColor(sample) != outline) {
+            return fail("the active row must have a complete, equally visible outline on every side");
+        }
+    }
+    if (imported->backgroundRole() != QPalette::Base || !imported->autoFillBackground()
+        || cornerCircle->mapTo(corner, cornerCircle->rect().center()) != corner->rect().center()) {
+        return fail("row backgrounds must match the editor and circles must be horizontally centered");
+    }
+    if (functions->width() > functions->fontMetrics().horizontalAdvance(QStringLiteral("Functions")) + 40) {
+        return fail("Functions must fit its label and arrow without unused space");
+    }
     if (functions->itemText(0) != QStringLiteral("Functions")) {
         return fail("the function selector must say Functions without an ellipsis");
     }
@@ -597,13 +633,15 @@ int main(int argc, char **argv)
     }
     window.addDockWidget(Qt::RightDockWidgetArea, dock);
     settle();
-    if (functions->geometry().right() >= add->geometry().left()) {
-        return fail("a right dock must place Functions left and Add in the opposite corner");
+    if (std::abs(functions->geometry().right() - list->contentsRect().right()) > 1
+        || corner->mapTo(imported, QPoint()).x() != imported->width() - corner->width()) {
+        return fail("a right dock must place Functions against its outer edge");
     }
     window.addDockWidget(Qt::LeftDockWidgetArea, dock);
     settle();
-    if (add->geometry().right() >= functions->geometry().left()) {
-        return fail("a left dock must mirror the toolbar corners");
+    if (std::abs(functions->geometry().left() - list->contentsRect().left()) > 1
+        || corner->mapTo(imported, QPoint()).x() != 0 || emptyCorner->mapTo(emptyRow, QPoint()).x() != 0) {
+        return fail("a left dock must mirror Functions to its outer edge");
     }
     window.addDockWidget(Qt::RightDockWidgetArea, dock);
     settle();
@@ -614,9 +652,13 @@ int main(int argc, char **argv)
             return fail("the shared toolbar must not contain removed template buttons");
         }
     }
+    if (qEnvironmentVariableIsSet("KALGEBRA_CHECK_SCREENSHOT")) {
+        window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SCREENSHOT"));
+    }
     puts("PASS: circles are centered in their rows without a background block, only the active row is highlighted and "
          "the scrolling area has no frame");
-    puts("PASS: right-click opens options, left-click toggles visibility and Functions/Add mirror the dock");
+    puts("PASS: right-click opens options, left-click toggles visibility and Functions mirrors the dock without an Add "
+         "button");
     puts("PASS: blocks reorder without recreating editors; ranges and plots survive, navigation follows their order");
     puts("PASS: empty rows persist, Backspace removes only its row, and the final row cannot be removed");
     puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");
