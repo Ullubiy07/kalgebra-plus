@@ -24,8 +24,24 @@
 #include <analitza/value.h>
 #include <analitza/vector.h>
 #include <QVector3D>
+#include <cmath>
+#include <limits>
 
 using namespace Analitza;
+
+namespace {
+double realSurfaceValue(const Expression &result)
+{
+    if (result.isCorrect() && result.isReal()) {
+        const auto value = result.toReal();
+        if (!value.isComplex() && std::isfinite(value.value())) {
+            return value.value();
+        }
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
+}
+
 
 //TODO below is a macros for the prop e
 
@@ -70,7 +86,7 @@ QVector3D Fxy::fromParametricArgs(double u, double v)
     arg(QStringLiteral("x"))->setValue(u);
     arg(QStringLiteral("y"))->setValue(v);    
     
-    return QVector3D(u,v,analyzer->calculateLambda().toReal().value());
+    return QVector3D(u,v,realSurfaceValue(analyzer->calculateLambda()));
 }
 
 void Fxy::update(const QVector3D & /*oppositecorner1*/, const QVector3D & /*oppositecorner2*/)
@@ -110,7 +126,7 @@ QVector3D Fxz::fromParametricArgs(double u, double v)
     arg(QStringLiteral("x"))->setValue(u);
     arg(QStringLiteral("z"))->setValue(v);    
     
-    return QVector3D(u,analyzer->calculateLambda().toReal().value(),v);
+    return QVector3D(u,realSurfaceValue(analyzer->calculateLambda()),v);
 }
 
 void Fxz::update(const QVector3D & /*oppositecorner1*/, const QVector3D & /*oppositecorner2*/)
@@ -143,7 +159,7 @@ QVector3D Fyz::fromParametricArgs(double u, double v)
     arg(QStringLiteral("y"))->setValue(u);
     arg(QStringLiteral("z"))->setValue(v);    
     
-    return QVector3D(analyzer->calculateLambda().toReal().value(), u, v);
+    return QVector3D(realSurfaceValue(analyzer->calculateLambda()), u, v);
 }
 
 void Fyz::update(const QVector3D & /*oppositecorner1*/, const QVector3D & /*oppositecorner2*/)

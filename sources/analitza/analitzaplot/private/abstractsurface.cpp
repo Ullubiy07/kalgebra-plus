@@ -20,6 +20,7 @@
 #include "abstractsurface.h"
 
 #include <QVector3D>
+#include <cmath>
 
 // A denser mesh keeps smooth lighting and curved silhouettes from looking faceted.
 static const int MAXAROUND = 64;
@@ -133,7 +134,13 @@ void AbstractSurface::doStrip(int n, const QVector3D &p0,  const QVector3D &p1, 
         for (int j=0; j<2; j++)
         {
             buffer[2] = theStrip[i][j];
-            createFace(buffer);
+            // Adjacent strip triangles alternate their winding.
+            if (j == 0) {
+                createFace(buffer);
+            } else {
+                QVector3D face[] = { buffer[1], buffer[0], buffer[2] };
+                createFace(face);
+            }
             buffer[0] = buffer[1];
             buffer[1] = buffer[2];
         }
@@ -141,6 +148,13 @@ void AbstractSurface::doStrip(int n, const QVector3D &p0,  const QVector3D &p1, 
 
 void AbstractSurface::createFace(QVector3D *buffer)
 {
+    // Undefined/complex samples leave a gap, never a fabricated plane.
+    for (int i = 0; i < 3; ++i) {
+        const auto &point = buffer[i];
+        if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(point.z())) {
+            return;
+        }
+    }
     QVector3D n = QVector3D::normal(buffer[0], buffer[1], buffer[2]);
 
     vertices << buffer[0] << buffer[1] << buffer[2];

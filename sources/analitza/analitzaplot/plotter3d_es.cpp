@@ -60,9 +60,8 @@ static QOpenGLBuffer createSurfaceBuffer(Surface* surf)
     const auto vertices = surf->vertices();
     auto normals = surf->normals();
     if (normals.size() != vertices.size()) {
-        // Parametric backends emit pairs of strip triangles with opposite
-        // winding and one normal per face. Orient them consistently before
-        // averaging shared vertices, so interpolation does not cancel normals.
+        // Parametric backends store one normal per face. Average adjacent
+        // consistently oriented faces for smooth lighting at shared vertices.
         using Position = std::array<float, 3>;
         auto position = [](const QVector3D &vertex) {
             return Position { vertex.x(), vertex.y(), vertex.z() };
@@ -79,10 +78,7 @@ static QOpenGLBuffer createSurfaceBuffer(Surface* surf)
             if (!finite(a) || !finite(b) || !finite(c)) {
                 continue;
             }
-            auto faceNormal = QVector3D::crossProduct(b - a, c - a);
-            if ((i / 3) % 2 != 0) {
-                faceNormal = -faceNormal;
-            }
+            const auto faceNormal = QVector3D::crossProduct(b - a, c - a);
             for (const auto &vertex : { a, b, c }) {
                 sharedNormals[position(vertex)] += faceNormal;
             }
@@ -257,6 +253,9 @@ void Plotter3DES::drawPlots()
         }
         else if (Surface *surf = dynamic_cast<Surface*>(item))
         {
+            if (surf->indexes().isEmpty()) {
+                continue;
+            }
             QOpenGLBuffer it;
             if(!m_itemGeometries.contains(surf)) {
                 m_itemGeometries[surf] = it = createSurfaceBuffer(surf);
@@ -443,7 +442,7 @@ void Plotter3DES::addPlots(PlotItem* item)
         if (surf->indexes().isEmpty())
             surf->update(QVector3D(), QVector3D());
 
-        Q_ASSERT(!surf->indexes().isEmpty());
+        // A surface may be undefined throughout the current parameter range.
     }
 }
 
