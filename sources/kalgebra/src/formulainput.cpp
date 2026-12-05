@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPalette>
+#include <QShowEvent>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -64,28 +65,51 @@ FormulaInput::FormulaInput(QWidget *parent, bool compact)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    m_status = new QLabel(this);
+    m_status->setWordWrap(true);
+    m_status->setTextFormat(Qt::PlainText);
+    m_status->setStyleSheet(QStringLiteral("color: #e58b73;"));
+    m_status->hide();
+    layout->addWidget(m_status);
+    if (compact) {
+        setFixedHeight(64);
+    } else {
+        setMinimumHeight(180);
+    }
+}
+
+void FormulaInput::showEvent(QShowEvent *event)
+{
+    // The legacy Add tab stays hidden during normal List use. Merely storing
+    // its source or requesting focus must not start another WebEngine page.
+    QWidget::showEvent(event);
+    // QTabWidget can briefly show/reparent its first child while constructing
+    // a page that is then hidden. Wait until that visibility has settled.
+    QTimer::singleShot(0, this, [this] {
+        if (isVisible()) {
+            initializeEditor();
+        }
+    });
+}
+
+void FormulaInput::initializeEditor()
+{
+    if (m_view) {
+        return;
+    }
     m_view = new QWebEngineView(this);
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
         if (now && (now == m_view || m_view->isAncestorOf(now))) {
             Q_EMIT focused();
         }
     });
-    if (compact) {
+    if (m_compact) {
         m_view->setFixedHeight(64);
     } else {
         m_view->setMinimumHeight(180);
     }
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
-    m_status->setTextFormat(Qt::PlainText);
-    m_status->setStyleSheet(QStringLiteral("color: #e58b73;"));
-    m_status->hide();
-    layout->addWidget(m_view);
-    layout->addWidget(m_status);
-    if (compact) {
-        setFixedHeight(64);
-    }
+    static_cast<QVBoxLayout *>(layout())->insertWidget(0, m_view);
     auto *channel = new QWebChannel(m_view->page());
     channel->registerObject(QStringLiteral("editorBridge"), new FormulaBridge(this));
     m_view->page()->setWebChannel(channel);
@@ -101,7 +125,7 @@ FormulaInput::FormulaInput(QWidget *parent, bool compact)
         return;
     }
     QString html = QString::fromUtf8(file.readAll());
-    html.replace(QStringLiteral("__COMPACT__"), compact ? QStringLiteral("compact") : QString());
+    html.replace(QStringLiteral("__COMPACT__"), m_compact ? QStringLiteral("compact") : QString());
     html.replace(QStringLiteral("__BG__"), background.name());
     html.replace(QStringLiteral("__FG__"), palette().color(QPalette::Text).name());
     html.replace(QStringLiteral("__ACCENT__"), palette().color(QPalette::Highlight).name());
@@ -122,6 +146,10 @@ void FormulaInput::focusEditor()
 {
     m_editorActive = true;
     Q_EMIT focused();
+    if (!m_view) {
+        m_focusOnReady = true;
+        return;
+    }
     m_view->setFocus();
     if (m_ready) {
         m_view->page()->runJavaScript(QStringLiteral("field.focus();"));
@@ -148,7 +176,9 @@ void FormulaInput::blurEditor()
     };
     clearCaret();
     QTimer::singleShot(100, this, clearCaret);
-    m_view->clearFocus();
+    if (m_view) {
+        m_view->clearFocus();
+    }
 }
 void FormulaInput::insertLatex(const QString &latex)
 {

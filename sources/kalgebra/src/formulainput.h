@@ -62,8 +62,12 @@ Q_SIGNALS:
     void contentChanged(bool hasContent);
     void emptyRowRemovalRequested();
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
-    QWebEngineView *m_view;
+    void initializeEditor();
+    QWebEngineView *m_view = nullptr;
     QLabel *m_status;
     QString m_source;
     bool m_ready = false;

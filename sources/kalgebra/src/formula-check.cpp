@@ -43,6 +43,12 @@ int main(int argc, char **argv)
         ++submitted;
     });
     editor.setExpression(QStringLiteral("1/(x^2+1)"));
+    editor.focusEditor();
+    editor.blurEditor();
+    if (editor.findChild<QWebEngineView *>()) {
+        std::fputs("FAIL: a hidden editor must not create a WebEngine view\n", stderr);
+        return 12;
+    }
     editor.show();
     if (!waitFor([&] {
             return editor.isValid() && edited > 0;
@@ -54,6 +60,13 @@ int main(int argc, char **argv)
     if (!view) {
         return 2;
     }
+    editor.hide();
+    editor.show();
+    if (editor.findChildren<QWebEngineView *>().size() != 1 || editor.findChild<QWebEngineView *>() != view) {
+        std::fputs("FAIL: reopening must reuse the existing editor\n", stderr);
+        return 13;
+    }
+    std::puts("PASS: hidden editor creates no WebEngine view; first show loads stored source and reopening reuses it");
     auto put = [&](const QString &latex) {
         const QString json = QString::fromUtf8(QJsonDocument(QJsonArray { latex }).toJson(QJsonDocument::Compact));
         view->page()->runJavaScript(

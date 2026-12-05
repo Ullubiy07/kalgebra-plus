@@ -224,6 +224,18 @@ int main(int argc, char **argv)
     if (!browser || list->findChildren<QWebEngineView *>().size() != 1) {
         return fail("the entire formula list must use exactly one WebEngine view");
     }
+    bool foundHiddenEditor = false;
+    for (auto *widget : QApplication::allWidgets()) {
+        if (auto *input = qobject_cast<FormulaInput *>(widget); input && !input->isVisible()) {
+            foundHiddenEditor = true;
+            if (input->findChild<QWebEngineView *>()) {
+                return fail("a hidden legacy editor must not create another WebEngine view at startup");
+            }
+        }
+    }
+    if (!foundHiddenEditor) {
+        return fail("the legacy editor code must remain present while unloaded");
+    }
     auto *page = browser->page();
     auto js = [&](const QString &source) {
         bool done = false;
