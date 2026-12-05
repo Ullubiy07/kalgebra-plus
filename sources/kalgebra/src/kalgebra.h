@@ -22,6 +22,7 @@
 #include <QLabel>
 #include <QListView>
 #include <QMainWindow>
+#include <QSharedPointer>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTreeView>
@@ -37,6 +38,7 @@ class ExpressionEdit;
 
 class QStackedWidget;
 class FormulaList;
+class PlotParameters;
 class ConsoleHtml;
 class FunctionEdit;
 class KRecentFilesAction;
@@ -80,6 +82,7 @@ private:
     QTreeView *b_funcs;
     QTabWidget *b_tools;
     QStackedWidget *m_graphTools;
+    QSharedPointer<PlotParameters> m_plotParameters;
     FormulaList *m_formulaList3d = nullptr;
     Analitza::PlotsView2D *m_graph2d;
     QDockWidget *b_dock_funcs;

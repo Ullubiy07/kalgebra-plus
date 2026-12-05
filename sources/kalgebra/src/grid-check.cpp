@@ -624,6 +624,7 @@ int main(int argc, char **argv)
         }
     }
     auto *list2d = list;
+    auto *model2d = model;
     QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 2));
     list = nullptr;
     for (auto *widget : QApplication::allWidgets()) {
@@ -782,5 +783,183 @@ int main(int argc, char **argv)
         return fail("returning to 3D must reuse its existing editor and formulas");
     }
     puts("PASS: 3D uses the same lazy dock editor; surfaces, axis planes, Text, ranges, colors and multiple rows work");
+    auto *surfaceList = list;
+    auto *surfaceModel = model;
+    auto *surfacePage = page;
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 1));
+    list = list2d;
+    model = model2d;
+    browser = list->findChild<QWebEngineView *>(QStringLiteral("formula_list_web"));
+    page = browser->page();
+    const QString parameterGraph = idAt(0);
+    put(parameterGraph, QStringLiteral("ax+b"));
+    if (!wait([&] {
+            return js(ref(parameterGraph) + QStringLiteral(".state.missing.length")).toInt() == 2;
+        })) {
+        return fail("ax+b must offer sliders for its two undefined parameters");
+    }
+    js(ref(parameterGraph) + QStringLiteral(".suggestions.querySelector('button[data-name=\"\"]').click()"));
+    if (!wait([&] {
+            return count() == 3 && model->rowCount() == 1;
+        })) {
+        return fail("Add all must create a=1/b=1 sliders and build the graph");
+    }
+    auto parameterId = [&](const QString &name) {
+        return js(QStringLiteral("[...rows.values()].find(r=>r.state.parameter?.name===%1)?.id").arg(quote(name)))
+            .toString();
+    };
+    const QString aRow = parameterId(QStringLiteral("a"));
+    const QString bRow = parameterId(QStringLiteral("b"));
+    if (aRow.isEmpty() || bRow.isEmpty() || !js(ref(aRow) + QStringLiteral(".circle.hidden")).toBool()
+        || js(ref(aRow) + QStringLiteral(".state.parameter.minimum")).toDouble() != -10
+        || js(ref(aRow) + QStringLiteral(".state.parameter.maximum")).toDouble() != 10) {
+        return fail("sliders must start at 1 in [-10,10] without a graph-color circle");
+    }
+    auto lineMatches = [&](double a, double b) {
+        auto *curve = curveAt(0);
+        if (!curve) {
+            return false;
+        }
+        curve->update(QRectF(-4, 6, 8, -12));
+        if (curve->points().isEmpty()) {
+            return false;
+        }
+        for (const auto &point : curve->points()) {
+            if (std::abs(point.y() - (a * point.x() + b)) > 1e-8) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!lineMatches(1, 1)) {
+        return fail("new sliders must initialize the native curve with a=b=1");
+    }
+    auto slide = [&](const QString &id, double value) {
+        js(QStringLiteral("(() => {const r=%1;r.slider.value=%2;"
+                          "r.slider.dispatchEvent(new Event('input',{bubbles:true}));})()")
+                .arg(ref(id), QString::number(value, 'g', 15)));
+    };
+    slide(aRow, 2);
+    if (!wait([&] {
+            return lineMatches(2, 1);
+        })) {
+        std::fprintf(stderr, "slider=%s source=%s parameter=%s\n",
+            qPrintable(js(ref(aRow) + QStringLiteral(".slider.value")).toString()),
+            qPrintable(curveAt(0)->expression().toString()),
+            qPrintable(js(QStringLiteral("JSON.stringify(%1.state.parameter)").arg(ref(aRow))).toString()));
+        return fail("moving a slider must recalculate the native curve");
+    }
+    js(ref(aRow) + QStringLiteral(".minButton.click()"));
+    if (js(ref(aRow) + QStringLiteral(".parameterSettings.hidden")).toBool()) {
+        return fail("clicking -10 must reveal minimum/maximum/step settings");
+    }
+    js(QStringLiteral("(() => {const r=%1;r.minimum.value='-2';r.maximum.value='4';r.step.value='0.5';"
+                      "r.step.dispatchEvent(new Event('change',{bubbles:true}));})()")
+            .arg(ref(aRow)));
+    if (!wait([&] {
+            return js(ref(aRow) + QStringLiteral(".state.parameter.minimum")).toDouble() == -2
+                && js(ref(aRow) + QStringLiteral(".state.parameter.maximum")).toDouble() == 4
+                && js(ref(aRow) + QStringLiteral(".state.parameter.step")).toDouble() == 0.5;
+        })) {
+        return fail("editing bounds and step must update the slider configuration");
+    }
+    slide(aRow, 1.7);
+    if (!wait([&] {
+            return lineMatches(1.5, 1);
+        })) {
+        return fail("slider changes must respect an explicit step");
+    }
+    js(QStringLiteral("(() => {const r=%1;r.minimum.value='5';r.minimum.dispatchEvent("
+                      "new Event('change',{bubbles:true}));})()")
+            .arg(ref(aRow)));
+    if (js(ref(aRow) + QStringLiteral(".error.hidden")).toBool() || !lineMatches(1.5, 1)) {
+        return fail("invalid bounds must show an error without changing the last valid graph");
+    }
+    // Native list bridges must reject invalid bounds as well as browser inputs.
+    list->parameterRange(aRow, 5, 4, -1);
+    settle();
+    if (js(ref(aRow) + QStringLiteral(".state.parameter.minimum")).toDouble() != -2) {
+        return fail("native slider validation must preserve valid bounds");
+    }
+    js(QStringLiteral("(() => {const r=%1;r.minimum.value='-2';r.maximum.value='4';r.step.value='';"
+                      "r.step.dispatchEvent(new Event('change',{bubbles:true}));})()")
+            .arg(ref(aRow)));
+    if (!wait([&] {
+            return js(ref(aRow) + QStringLiteral(".state.parameter.step")).toDouble() == 0;
+        })) {
+        return fail("an empty step must restore continuous slider movement");
+    }
+    slide(aRow, 2.25);
+    if (!wait([&] {
+            return lineMatches(2.25, 1);
+        })) {
+        return fail("continuous sliders must support fractional values");
+    }
+    // The existing 3D editor must use the same value and update when 2D changes it.
+    list = surfaceList;
+    model = surfaceModel;
+    page = surfacePage;
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 2));
+    put(surfaceRow, QStringLiteral("z=a*x+y")); // This row is in Text mode.
+    auto surfaceMatches = [&](double a) {
+        auto *surface = surfaceAt(0);
+        if (!surface) {
+            return false;
+        }
+        surface->update(QVector3D(), QVector3D());
+        for (const auto &point : surface->vertices()) {
+            if (std::abs(point.z() - a * point.x() - point.y()) > 1e-4) {
+                return false;
+            }
+        }
+        return !surface->vertices().isEmpty();
+    };
+    if (!wait([&] {
+            return surfaceMatches(2.25);
+        })) {
+        return fail("3D must use the parameter value defined in 2D");
+    }
+    const QString aSurfaceRow = parameterId(QStringLiteral("a"));
+    slide(aSurfaceRow, 3);
+    if (!wait([&] {
+            return surfaceMatches(3);
+        })) {
+        return fail("moving the 3D slider must rebuild surface vertices");
+    }
+    list = list2d;
+    model = model2d;
+    page = browser->page();
+    QMetaObject::invokeMethod(&window, "tabChanged", Q_ARG(int, 1));
+    if (!wait([&] {
+            return lineMatches(3, 1);
+        })) {
+        return fail("a slider change in 3D must also update the 2D curve");
+    }
+    // Editing a definition changes the same shared parameter, including renaming.
+    put(aRow, QStringLiteral("c=2"));
+    if (!wait([&] {
+            return parameterId(QStringLiteral("a")).isEmpty() && parameterId(QStringLiteral("c")) == aRow;
+        })) {
+        return fail("renaming a parameter must move its definition instead of duplicating it");
+    }
+    if (!wait([&] {
+            return js(ref(parameterGraph) + QStringLiteral(".state.missing.includes('a')")).toBool();
+        })) {
+        return fail("renaming a referenced parameter must offer its undefined old name again");
+    }
+    rowOption(bRow, 4);
+    if (!wait([&] {
+            return parameterId(QStringLiteral("b")).isEmpty()
+                && js(ref(parameterGraph) + QStringLiteral(".state.missing.includes('b')")).toBool();
+        })) {
+        return fail("deleting a slider must remove its definition and offer it again where referenced");
+    }
+    puts("PASS: ax+b offers sliders; values, editable bounds, continuous/explicit steps, shared 2D/3D updates, rename "
+         "and deletion work");
+    if (qEnvironmentVariableIsSet("KALGEBRA_CHECK_SLIDERS_SCREENSHOT")) {
+        js(ref(parameterGraph) + QStringLiteral(".suggestions.querySelector('button[data-name=\"\"]').click()"));
+        settle();
+        window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SLIDERS_SCREENSHOT"));
+    }
     return 0;
 }

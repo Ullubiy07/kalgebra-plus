@@ -106,3 +106,16 @@ assert.equal(parseAscii('z=1', false, 3), '(x,y)->1');
 for (const source of ['x=', 'y=', 'z=', 'z=x+z', 'x=x+y', '(x,x)->1'])
   assert.throws(() => parseAscii(source, false, 3), source);
 console.log('PASS: 3D surfaces, constant planes and axis orientation round-trip; incomplete/self-dependent input is rejected');
+
+assert.equal(parseAscii('ax+b'), '((a*x)+b)');
+assert.equal(parseAscii('a=1'), 'a=1');
+assert.equal(parseAscii('X=-3'), 'X=(-3)');
+for (const dimension of [2, 3]) {
+  for (const source of ['a=1', 'b=2*pi', 'X=-3', 'ax+b']) {
+    assert.equal(fromLatex(toLatex(source, dimension), convertLatexToAsciiMath, dimension),
+                 parseAscii(source, false, dimension), source);
+  }
+}
+assert.throws(() => parseAscii('a='));
+assert.throws(() => parseAscii('a=b=1'));
+console.log('PASS: parameter definitions and implicit products like ax+b survive visual round trips');

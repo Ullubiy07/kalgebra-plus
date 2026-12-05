@@ -1,5 +1,6 @@
 #pragma once
 #include <QList>
+#include <QPointer>
 #include <QSharedPointer>
 #include <QWidget>
 
@@ -11,6 +12,8 @@ class QJsonArray;
 class QComboBox;
 class QWebEngineView;
 class FormulaRow;
+class PlotParameters;
+class QTimer;
 
 // One WebEngine document owns all visual fields. The native side keeps plot
 // state and evaluates expressions; rows never own a browser page or process.
@@ -20,7 +23,8 @@ public:
     enum class Dimension { TwoD, ThreeD };
 
     FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables,
-        QWidget *parent = nullptr, Dimension dimension = Dimension::TwoD);
+        QWidget *parent = nullptr, Dimension dimension = Dimension::TwoD,
+        const QSharedPointer<PlotParameters> &parameters = { });
     ~FormulaList() override;
     void refresh();
 
@@ -34,6 +38,9 @@ public:
     void limits(const QString &id, const QString &from, const QString &to);
     void reorder(const QString &id, const QString &targetId, bool before);
     void useText(const QString &id);
+    void addParameters(const QString &id, const QString &name);
+    void parameterValue(const QString &name, double value);
+    void parameterRange(const QString &id, double minimum, double maximum, double step);
 
 private:
     FormulaRow *appendEmptyRow();
@@ -42,6 +49,8 @@ private:
     void updatePlotForRow(FormulaRow *row);
     void removeRow(FormulaRow *row);
     void publishRows();
+    void syncParameters();
+    QStringList missingParameters(const FormulaRow *row) const;
     void focusRow(FormulaRow *row);
     void insertFunction(const QString &name);
     void updateFocus();
@@ -49,7 +58,9 @@ private:
     void run(const QString &method, const QJsonArray &arguments);
 
     const Dimension m_dimension;
-    Analitza::PlotsModel *m_plotModel;
+    QSharedPointer<PlotParameters> m_parameters;
+    QTimer *m_parameterRefresh;
+    QPointer<Analitza::PlotsModel> m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
     QWebEngineView *m_view;
     QComboBox *m_functionSelector;
@@ -108,6 +119,19 @@ public:
     Q_INVOKABLE void useText(const QString &id)
     {
         m_owner->useText(id);
+    }
+
+    Q_INVOKABLE void addParameters(const QString &id, const QString &name)
+    {
+        m_owner->addParameters(id, name);
+    }
+    Q_INVOKABLE void parameterValue(const QString &name, double value)
+    {
+        m_owner->parameterValue(name, value);
+    }
+    Q_INVOKABLE void parameterRange(const QString &id, double minimum, double maximum, double step)
+    {
+        m_owner->parameterRange(id, minimum, maximum, step);
     }
 
 private:

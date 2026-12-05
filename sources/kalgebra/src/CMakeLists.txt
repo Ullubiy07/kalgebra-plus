@@ -11,6 +11,8 @@ target_sources(kalgebra PRIVATE
     formulainput.h
     formulalist.cpp
     formulalist.h
+    plotparameters.cpp
+    plotparameters.h
     functionedit.cpp
     functionedit.h
     kalgebra.cpp

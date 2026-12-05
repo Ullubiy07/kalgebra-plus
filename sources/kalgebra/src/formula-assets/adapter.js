@@ -40,7 +40,8 @@ function formatFunctionCall(name, args, latex) {
     return '\\left(' + args[0] + '\\right)!';
   return '\\operatorname{' + name + '}\\left(' + args.join(',') + '\\right)';
 }
-const supportedVariables = new Set(['x', 'y', 'z', 't', 'a', 'b', 'c', 'e', 'pi']);
+const parameterNames = [...'abcdfghjklmnopqrstuvwABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const supportedVariables = new Set(['x', 'y', 'z', 'e', 'i', 'pi', ...parameterNames]);
 function parseSurface(source, latex) {
   source = source.trim();
   if (!source)
@@ -71,6 +72,12 @@ function parseSurface(source, latex) {
 }
 
 function parseAscii(source, latex = false, dimension = 2) {
+  const assignment = source.trim().match(/^([a-df-hj-wA-Z])\s*=\s*(.*)$/);
+  if (assignment) {
+    if (!assignment[2].trim() || assignment[2].includes('='))
+      throw new Error('Complete the parameter value.');
+    return assignment[1] + '=' + parseAscii(assignment[2], latex);
+  }
   if (dimension === 3)
     return parseSurface(source, latex);
   source = source.trim();
@@ -98,8 +105,16 @@ function parseAscii(source, latex = false, dimension = 2) {
     if (!match)
       throw new Error('Unsupported symbol. Use Text mode for advanced expressions.');
     position = tokenPattern.lastIndex;
-    if (!/^\s+$/.test(match[0]))
-      tokens.push(match[0]);
+    if (/^\s+$/.test(match[0]))
+      continue;
+    const token = match[0];
+    if (token.length > 1 && token.length <= 3 && /^[A-Za-z]+$/.test(token) &&
+        !supportedVariables.has(token) && !supportedFunctions.has(token) &&
+        !functionAliases[token] && [...token].every(letter => supportedVariables.has(letter))) {
+      tokens.push(...token);
+    } else {
+      tokens.push(token);
+    }
   }
   let tokenIndex = 0, nestingDepth = 0;
   const peek = () => tokens[tokenIndex];
@@ -230,7 +245,8 @@ const api = {
   parseAscii,
   fromLatex,
   toLatex: (source, dimension = 2) => parseAscii(source, true, dimension),
-  functionNames: [...supportedFunctions]
+  functionNames: [...supportedFunctions],
+  parameterNames
 };
 if (typeof module !== 'undefined')
   module.exports = api;

@@ -24,7 +24,7 @@ function hasContent(row) {
 
 function send(row) {
   const filled = hasContent(row);
-  row.circle.hidden = !filled;
+  row.circle.hidden = !filled || !!row.state.parameter;
   try {
     const expression = row.state.textMode ?
         row.text.value :
@@ -65,6 +65,105 @@ function handleKey(row, event) {
     send(row);
     bridge.removeEmpty(row.id);
   }
+}
+
+function makeParameterControls(row) {
+  row.suggestions = document.createElement('div');
+  row.suggestions.className = 'parameter-suggestions';
+  row.suggestions.hidden = true;
+  row.sliderBox = document.createElement('div');
+  row.sliderBox.className = 'parameter-slider';
+  row.minButton = document.createElement('button');
+  row.maxButton = document.createElement('button');
+  row.slider = document.createElement('input');
+  row.slider.type = 'range';
+  row.slider.setAttribute('aria-label', 'Parameter value');
+  row.sliderBox.append(row.minButton, row.slider, row.maxButton);
+  row.parameterSettings = document.createElement('div');
+  row.parameterSettings.className = 'parameter-settings';
+  row.parameterSettings.hidden = true;
+  row.minimum = document.createElement('input');
+  row.maximum = document.createElement('input');
+  row.step = document.createElement('input');
+  row.step.placeholder = 'Auto';
+  for (const [labelText, input] of [
+           ['Min', row.minimum], ['Max', row.maximum], ['Step', row.step]]) {
+    const label = document.createElement('label');
+    label.textContent = labelText;
+    input.type = 'number';
+    input.step = 'any';
+    input.setAttribute('aria-label', labelText);
+    label.append(input);
+    row.parameterSettings.append(label);
+    input.addEventListener('change', () => {
+      const minimum = Number(row.minimum.value);
+      const maximum = Number(row.maximum.value);
+      const step = row.step.value.trim() ? Number(row.step.value) : 0;
+      if (!row.minimum.value.trim() || !row.maximum.value.trim() || !Number.isFinite(minimum) ||
+          !Number.isFinite(maximum) || minimum >= maximum || !Number.isFinite(step) || step < 0 ||
+          (row.step.value.trim() && step === 0)) {
+        row.inputError = 'Enter valid bounds and a positive step, or leave step empty.';
+        showError(row);
+        return;
+      }
+      row.inputError = '';
+      bridge.parameterRange(row.id, minimum, maximum, step);
+    });
+  }
+  for (const button of [row.minButton, row.maxButton]) {
+    button.title = 'Set minimum, maximum and step';
+    button.addEventListener('click', () => {
+      row.parameterSettings.hidden = !row.parameterSettings.hidden;
+    });
+  }
+  row.slider.addEventListener('pointerdown', () => row.sliderDragging = true);
+  row.slider.addEventListener('pointerup', () => row.sliderDragging = false);
+  row.slider.addEventListener('pointercancel', () => row.sliderDragging = false);
+  row.slider.addEventListener('blur', () => row.sliderDragging = false);
+  row.slider.addEventListener('input', () => {
+    if (row.state.parameter)
+      bridge.parameterValue(row.state.parameter.name, Number(row.slider.value));
+  });
+  row.content.append(row.suggestions, row.sliderBox, row.parameterSettings);
+}
+
+function syncParameterControls(row) {
+  const parameter = row.state.parameter;
+  row.sliderBox.hidden = !parameter;
+  if (parameter) {
+    row.minButton.textContent = String(parameter.minimum);
+    row.maxButton.textContent = String(parameter.maximum);
+    row.slider.min = String(parameter.minimum);
+    row.slider.max = String(parameter.maximum);
+    row.slider.step = parameter.step > 0 ? String(parameter.step) : 'any';
+    if (!row.sliderDragging)
+      row.slider.value = String(parameter.value);
+    for (const [input, value] of [
+             [row.minimum, parameter.minimum], [row.maximum, parameter.maximum],
+             [row.step, parameter.step || '']]) {
+      if (document.activeElement !== input)
+        input.value = String(value);
+    }
+  } else {
+    row.parameterSettings.hidden = true;
+  }
+  const missing = row.state.missing || [];
+  const key = missing.join(',');
+  if (row.missingKey !== key) {
+    row.missingKey = key;
+    row.suggestions.replaceChildren();
+    if (missing.length) {
+      row.suggestions.append(document.createTextNode('Add sliders: '));
+      for (const name of [...missing, '']) {
+        const button = document.createElement('button');
+        button.textContent = name || 'All';
+        button.dataset.name = name;
+        button.addEventListener('click', () => bridge.addParameters(row.id, name));
+        row.suggestions.append(button);
+      }
+    }
+  }
+  row.suggestions.hidden = !missing.length;
 }
 
 function makeRow(state) {
@@ -109,6 +208,7 @@ function makeRow(state) {
     id: state.id,
     state,
     element,
+    content,
     field,
     text,
     range,
@@ -120,6 +220,7 @@ function makeRow(state) {
     inputError: '',
     version: -1
   };
+  makeParameterControls(row);
   for (const editor of [field, text]) {
     editor.addEventListener('input', () => send(row));
     editor.addEventListener('keydown', event => handleKey(row, event), true);
@@ -239,7 +340,10 @@ function sync(states, controlsOnLeft) {
     if (row.version !== state.version || modeChanged) {
       row.version = state.version;
       applySource(row, state.source);
-      send(row);
+      // A slider's formatted value is a display update, not another user edit.
+      // Feeding it back would round the stored value and restart plot timers.
+      if (!state.parameter)
+        send(row);
     }
     row.field.hidden = row.state.textMode;
     row.text.hidden = !row.state.textMode;
@@ -251,7 +355,8 @@ function sync(states, controlsOnLeft) {
     row.circle.style.setProperty('--color', state.color);
     row.circle.classList.toggle('off', !state.visible);
     row.circle.setAttribute('aria-pressed', String(state.visible));
-    row.circle.hidden = !hasContent(row);
+    row.circle.hidden = !hasContent(row) || !!state.parameter;
+    syncParameterControls(row);
     showError(row);
   });
   if (movedFocus && focused?.isConnected)

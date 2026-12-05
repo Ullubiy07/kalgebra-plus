@@ -22,6 +22,7 @@
 #include "dictionary.h"
 #include "functionedit.h"
 #include "formulalist.h"
+#include "plotparameters.h"
 #include "varedit.h"
 #include "variablesdelegate.h"
 #include "viewportwidget.h"
@@ -167,6 +168,8 @@ KAlgebra::KAlgebra(QWidget *parent)
     addDockWidget(Qt::RightDockWidgetArea, c_dock_vars);
 
     c_varsModel = new Analitza::VariablesModel(c_results->analitza()->variables());
+    m_plotParameters = QSharedPointer<PlotParameters>::create(c_varsModel->variables(), nullptr);
+    connect(m_plotParameters.data(), &PlotParameters::changed, c_varsModel, &Analitza::VariablesModel::updateInformation);
     c_varsModel->setEditable(false);
 
     c_variables = new QTreeView(c_dock_vars);
@@ -249,7 +252,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     m_graph2d->setSelectionModel(b_funcs->selectionModel());
 
     b_funcs->hide();
-    b_tools->addTab(new FormulaList(b_funcsModel,c_varsModel->variables(),b_tools), i18n("List"));
+    b_tools->addTab(new FormulaList(b_funcsModel,c_varsModel->variables(),b_tools, FormulaList::Dimension::TwoD, m_plotParameters), i18n("List"));
 
     b_funced = new FunctionEdit(b_tools);
     b_funced->setVariables(c_varsModel->variables());
@@ -261,6 +264,7 @@ KAlgebra::KAlgebra(QWidget *parent)
     QTableView *b_varsView = new QTableView(b_tools);
     b_varsModel = new Analitza::VariablesModel(b_funced->variables());
     b_varsView->setModel(b_varsModel);
+    connect(m_plotParameters.data(), &PlotParameters::changed, b_varsModel, &Analitza::VariablesModel::updateInformation);
     b_varsView->setShowGrid(false);
     b_varsView->verticalHeader()->hide();
     b_varsView->horizontalHeader()->setStretchLastSection(true);
@@ -700,7 +704,7 @@ void KAlgebra::tabChanged(int n)
     case 2:
         if (!m_formulaList3d) {
             m_formulaList3d = new FormulaList(t_model3d, c_varsModel->variables(), m_graphTools,
-                FormulaList::Dimension::ThreeD);
+                FormulaList::Dimension::ThreeD, m_plotParameters);
             m_graphTools->addWidget(m_formulaList3d);
         }
         m_graphTools->setCurrentWidget(m_formulaList3d);
