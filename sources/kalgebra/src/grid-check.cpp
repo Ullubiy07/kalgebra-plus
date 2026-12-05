@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     auto *list=window.findChild<FormulaList *>(QStringLiteral("formula_list"));
     auto *model=window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     if(!list||!model)return 16;
-    for(auto *tab:window.findChildren<QTabWidget *>())if(tab->indexOf(list)>=0)tab->setCurrentWidget(list);
+    for(auto *tab:window.findChildren<QTabWidget *>())if(tab->indexOf(list)>=0&&tab->currentWidget()!=list)return 35;
     app.processEvents();
     auto wait=[&](auto condition){QElapsedTimer time;time.start();while(!condition()&&time.elapsed()<10000){app.processEvents();QThread::msleep(10);}return condition();};
     auto inputs=list->findChildren<FormulaInput *>();
@@ -133,5 +133,24 @@ int main(int argc, char **argv) {
     if(!wait([&]{return compactChecked;})||!compactValid)return 30;
     window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
     puts("PASS: compact rows hide local tools/examples, fit their content and shared tools target the focused formula only");
+    if(!wait([&]{return model->rowCount()==2&&list->findChildren<FormulaInput *>().size()==3;}))return 36;
+    inputs=list->findChildren<FormulaInput *>();
+    auto *last=inputs.last();
+    if(!wait([&]{return last->isReady();}))return 37;
+    const int count=inputs.size();
+    auto key=[&](FormulaInput *input,const QString &name){
+        input->findChild<QWebEngineView *>()->page()->runJavaScript(QStringLiteral("field.dispatchEvent(new KeyboardEvent('keydown',{key:'%1',bubbles:true,cancelable:true}));").arg(name));
+    };
+    key(last,QStringLiteral("ArrowDown"));
+    if(!wait([&]{return list->findChildren<FormulaInput *>().size()==count+1;}))return 31;
+    auto *created=list->findChildren<FormulaInput *>().last();
+    if(!wait([&]{return created->isReady();}))return 32;
+    bool wentUp=false;QObject::connect(last,&FormulaInput::focused,[&]{wentUp=true;});
+    key(created,QStringLiteral("ArrowUp"));
+    if(!wait([&]{return wentUp;}))return 33;
+    bool wentDown=false;QObject::connect(created,&FormulaInput::focused,[&]{wentDown=true;});
+    key(last,QStringLiteral("ArrowDown"));
+    if(!wait([&]{return wentDown;})||list->findChildren<FormulaInput *>().size()!=count+1)return 34;
+    puts("PASS: arrows navigate between formula rows and Down appends a row only at the end");
     return 0;
 }

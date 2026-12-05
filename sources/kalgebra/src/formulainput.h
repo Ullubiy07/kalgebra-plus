@@ -15,6 +15,7 @@ public:
     Q_INVOKABLE void submit();
     Q_INVOKABLE void focused();
     Q_INVOKABLE void resized(int height);
+    Q_INVOKABLE void navigate(int direction);
 Q_SIGNALS:
     void sourceChanged(const QString &source);
 private:
@@ -45,6 +46,7 @@ Q_SIGNALS:
     void submitRequested();
     void focused();
     void sizeChanged();
+    void navigationRequested(int direction);
 private:
     QWebEngineView *m_view;
     QLabel *m_status;
@@ -52,4 +54,5 @@ private:
     bool m_ready = false;
     bool m_valid = false;
     bool m_compact = false;
+    bool m_focusOnReady = false;
 };

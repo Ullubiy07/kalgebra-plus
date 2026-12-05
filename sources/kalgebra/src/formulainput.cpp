@@ -23,6 +23,7 @@ void FormulaBridge::unsupportedSource(const QString &error) { m_owner->unsupport
 void FormulaBridge::submit() { m_owner->submit(); }
 void FormulaBridge::focused() { Q_EMIT m_owner->focused(); }
 void FormulaBridge::resized(int height) { m_owner->resizeEditor(height); }
+void FormulaBridge::navigate(int direction) { Q_EMIT m_owner->navigationRequested(direction); }
 
 FormulaInput::FormulaInput(QWidget *parent, bool compact) : QWidget(parent), m_compact(compact)
 {
@@ -70,7 +71,11 @@ void FormulaInput::setExpression(const QString &expression)
     if (m_ready) Q_EMIT sourceChanged(expression);
 }
 
-void FormulaInput::focusEditor() { Q_EMIT focused();m_view->setFocus(); }
+void FormulaInput::focusEditor() {
+    Q_EMIT focused();m_view->setFocus();
+    if(m_ready)m_view->page()->runJavaScript(QStringLiteral("field.focus();"));
+    else m_focusOnReady=true;
+}
 static QString jsString(const QString &value) { return QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact))+QStringLiteral("[0]"); }
 void FormulaInput::insertLatex(const QString &latex) {
     if(m_ready)m_view->page()->runJavaScript(QStringLiteral("field.focus();field.executeCommand(['insert',%1]);send();").arg(jsString(latex)));
@@ -84,7 +89,7 @@ void FormulaInput::resizeEditor(int height) {
     setFixedHeight(m_view->height()+(m_status->isHidden()?0:m_status->heightForWidth(qMax(80,width()))+layout()->spacing()));
     Q_EMIT sizeChanged();
 }
-void FormulaInput::ready() { m_ready = true; Q_EMIT sourceChanged(m_source); }
+void FormulaInput::ready() { m_ready = true; Q_EMIT sourceChanged(m_source);if(m_focusOnReady){m_focusOnReady=false;focusEditor();} }
 
 void FormulaInput::inputChanged(const QString &expression, const QString &error)
 {

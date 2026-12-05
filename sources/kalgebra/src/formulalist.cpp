@@ -12,6 +12,7 @@
 #include <QFrame>
 #include <QFontMetrics>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -59,6 +60,7 @@ public:
         text=new Analitza::ExpressionEdit(stack);text->setFixedHeight(58);text->installEventFilter(panel);stack->addWidget(text);
         bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignVCenter);bar->addWidget(more,0,Qt::AlignVCenter);layout->addLayout(bar);
         connect(formula,&FormulaInput::focused,this,[this]{panel->m_active=this;});
+        connect(formula,&FormulaInput::navigationRequested,this,[this](int direction){panel->navigate(this,direction);});
         bounds=new QWidget(this);auto *limits=new QHBoxLayout(bounds);limits->setContentsMargins(0,0,0,0);
         from=new QLineEdit(QStringLiteral("0"),bounds);to=new QLineEdit(QStringLiteral("2*pi"),bounds);
         from->setObjectName(QStringLiteral("row_from"));to->setObjectName(QStringLiteral("row_to"));
@@ -179,6 +181,7 @@ void FormulaList::update(FormulaRow *row){
     row->error->hide();
     const auto index=m_model->indexForName(row->id);
     if(row->source.trimmed().isEmpty()){
+        if(row->id.isEmpty())return;
         if(index.isValid())m_model->removeRow(index.row());row->id.clear();
         for(auto *other:QList<FormulaRow *>(m_rows))if(other!=row&&other->id.isEmpty()&&other->source.isEmpty()){
             m_rows.removeOne(other);m_layout->removeWidget(other);other->deleteLater();
@@ -213,7 +216,23 @@ void FormulaList::refresh(){for(auto *row:QList<FormulaRow *>(m_rows))if(!row->s
 
 bool FormulaList::eventFilter(QObject *watched,QEvent *event){
     if(event->type()==QEvent::FocusIn)for(auto *row:m_rows)if(row->text==watched)m_active=row;
+    if(event->type()==QEvent::KeyPress){
+        auto *key=static_cast<QKeyEvent *>(event);
+        if(key->modifiers()==Qt::NoModifier&&(key->key()==Qt::Key_Up||key->key()==Qt::Key_Down))
+            for(auto *row:m_rows)if(row->text==watched){navigate(row,key->key()==Qt::Key_Down?1:-1);return true;}
+    }
     return QWidget::eventFilter(watched,event);
+}
+void FormulaList::navigate(FormulaRow *row,int direction){
+    const int current=m_rows.indexOf(row);
+    if(current<0 || (direction!=1&&direction!=-1))return;
+    const int next=current+direction;
+    if(next<0)return;
+    if(next==m_rows.size())append();
+    auto *target=m_rows[next];m_active=target;
+    if(target->stack->currentIndex()==0)target->formula->focusEditor();else target->text->setFocus();
+    auto *scroll=findChild<QScrollArea *>();
+    if(scroll)QTimer::singleShot(0,target,[scroll,target]{scroll->ensureWidgetVisible(target,0,8);});
 }
 void FormulaList::insert(const QString &value,bool function){
     if(!m_active&&!m_rows.isEmpty())m_active=m_rows.first();

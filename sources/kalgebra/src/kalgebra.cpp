@@ -688,7 +688,7 @@ void KAlgebra::tabChanged(int n)
         b_dock_funcs->raise();
 
         if (b_funcsModel->rowCount() == 0)
-            b_tools->setCurrentIndex(1); // We set the Add tab
+            b_tools->setCurrentIndex(0);
         //             b_add->setFocus();
         break;
     case 2:

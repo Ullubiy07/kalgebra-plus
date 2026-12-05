@@ -38,6 +38,11 @@ field.addEventListener('focusin',()=>{if(bridge)bridge.focused();});
 function resizeEditor(){if(bridge)bridge.resized(Math.ceil(field.getBoundingClientRect().height+6));}
 new ResizeObserver(resizeEditor).observe(field);
 field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();send();if(bridge)bridge.submit();}});
+field.addEventListener('keydown',event=>{
+ if(document.body.classList.contains('compact') && bridge && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key==='ArrowDown'||event.key==='ArrowUp')){
+  event.preventDefault();event.stopImmediatePropagation();bridge.navigate(event.key==='ArrowDown'?1:-1);
+ }
+},true);
 const functionSelect=document.getElementById('functions');
 for(const name of KAlgebraFormula.functionNames){const option=document.createElement('option');option.value=name;option.textContent=name;functionSelect.appendChild(option);}
 functionSelect.onchange=()=>{
