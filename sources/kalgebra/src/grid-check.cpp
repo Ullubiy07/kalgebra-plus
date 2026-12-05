@@ -11,6 +11,9 @@
 #include <QThread>
 #include <QCheckBox>
 #include <QLineEdit>
+#include <QComboBox>
+#include <QWebEngineView>
+#include <QWebEnginePage>
 #include <memory>
 #include <analitzagui/expressionedit.h>
 #include <analitzaplot/planecurve.h>
@@ -79,18 +82,20 @@ int main(int argc, char **argv) {
     auto *list=window.findChild<FormulaList *>(QStringLiteral("formula_list"));
     auto *model=window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     if(!list||!model)return 16;
+    for(auto *tab:window.findChildren<QTabWidget *>())if(tab->indexOf(list)>=0)tab->setCurrentWidget(list);
+    app.processEvents();
     auto wait=[&](auto condition){QElapsedTimer time;time.start();while(!condition()&&time.elapsed()<10000){app.processEvents();QThread::msleep(10);}return condition();};
     auto inputs=list->findChildren<FormulaInput *>();
     if(inputs.size()!=1)return 17;
-    inputs.first()->inputChanged(QStringLiteral("x"),QString());
+    inputs.first()->setExpression(QStringLiteral("x"));
     if(!wait([&]{return model->rowCount()==1&&list->findChildren<FormulaInput *>().size()==2;}))return 18;
-    inputs.first()->inputChanged(QStringLiteral("x^2"),QString());
+    inputs.first()->setExpression(QStringLiteral("x^2"));
     if(!wait([&]{return model->index(0,1).data().toString().contains(QLatin1Char('^'));}))return 19;
     const auto previous=model->index(0,1).data().toString();
     inputs.first()->inputChanged(QString(),QStringLiteral("Incomplete formula"));
     app.processEvents();
     if(model->index(0,1).data().toString()!=previous)return 20;
-    inputs.first()->inputChanged(QString(),QString());
+    inputs.first()->setExpression(QString());
     if(!wait([&]{return model->rowCount()==0&&list->findChildren<FormulaInput *>().size()==1;}))return 21;
     puts("PASS: inline formulas update the model, append one empty row, retain the last valid graph on errors and remove cleared graphs");
     editor.setName(QStringLiteral("external"));
@@ -98,9 +103,35 @@ int main(int argc, char **argv) {
     model->addPlot(editor.createFunction());
     auto *imported=list->findChild<QWidget *>(QStringLiteral("formula_row_external"));
     if(!imported)return 22;
-    auto *range=imported->findChild<QCheckBox *>(QStringLiteral("row_range"));
+    auto *range=imported->findChild<QAction *>(QStringLiteral("row_range"));
     auto *upper=imported->findChild<QLineEdit *>(QStringLiteral("row_to"));
     if(!range||!range->isChecked()||!upper||upper->text()!=QStringLiteral("2"))return 23;
     puts("PASS: externally added functions retain their range in inline rows");
+    inputs=list->findChildren<FormulaInput *>();
+    if(inputs.size()!=2||!wait([&]{return inputs[0]->isReady()&&inputs[1]->isReady();}))return 24;
+    auto *functions=list->findChild<QComboBox *>(QStringLiteral("shared_functions"));
+    if(!functions)return 25;
+    QString first,second;
+    QObject::connect(inputs[0],&FormulaInput::expressionEdited,[&](const QString &s){first=s;});
+    QObject::connect(inputs[1],&FormulaInput::expressionEdited,[&](const QString &s){second=s;});
+    inputs[0]->setExpression(QStringLiteral("x"));inputs[1]->setExpression(QStringLiteral("x^2"));
+    if(!wait([&]{return !first.isEmpty()&&!second.isEmpty();}))return 26;
+    const auto other=second;
+    auto *page=inputs[0]->findChild<QWebEngineView *>()->page();
+    bool focused=false;QObject::connect(inputs[0],&FormulaInput::focused,[&]{focused=true;});
+    inputs[0]->focusEditor();
+    bool selected=false;
+    page->runJavaScript(QStringLiteral("field.focus();field.executeCommand('selectAll');"),[&](const QVariant &){selected=true;});
+    if(!wait([&]{return focused&&selected;}))return 27;
+    functions->setCurrentIndex(functions->findText(QStringLiteral("sin")));
+    QMetaObject::invokeMethod(functions,"activated",Qt::DirectConnection,Q_ARG(int,functions->currentIndex()));
+    if(!wait([&]{return first==QStringLiteral("sin(x)");})||second!=other)return 28;
+    window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
+    if(inputs[0]->height()>125)return 29;
+    bool compactChecked=false,compactValid=false;
+    page->runJavaScript(QStringLiteral("document.body.classList.contains('compact') && getComputedStyle(document.querySelector('.tools')).display==='none' && !document.querySelector('.examples')"),[&](const QVariant &result){compactValid=result.toBool();compactChecked=true;});
+    if(!wait([&]{return compactChecked;})||!compactValid)return 30;
+    window.grab().save(QStringLiteral("/run/build/kalgebra/compact-list.png"));
+    puts("PASS: compact rows hide local tools/examples, fit their content and shared tools target the focused formula only");
     return 0;
 }

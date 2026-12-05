@@ -1,6 +1,11 @@
 #include "formulalist.h"
 #include "formulainput.h"
-#include <QCheckBox>
+#include <QAction>
+#include <QComboBox>
+#include <QEvent>
+#include <QMenu>
+#include <QScrollArea>
+#include <QToolButton>
 #include <QColorDialog>
 #include <QFrame>
 #include <QLabel>
@@ -27,19 +32,28 @@ public:
     FormulaRow(FormulaList *owner):QFrame(owner),panel(owner) {
         setFrameShape(QFrame::StyledPanel);
         auto *layout=new QVBoxLayout(this);
+        layout->setContentsMargins(5,3,5,3);
+        setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Maximum);
         auto *bar=new QHBoxLayout;
-        visible=new QCheckBox(this);visible->setChecked(true);visible->setToolTip(i18n("Show graph"));
-        colorButton=new QPushButton(this);colorButton->setFixedWidth(30);colorButton->setToolTip(i18n("Color"));
+        auto *menu=new QMenu(this);
+        visible=new QAction(i18n("Show graph"),this);visible->setCheckable(true);visible->setChecked(true);
+        colorButton=new QPushButton(this);colorButton->setFixedSize(20,20);colorButton->setCheckable(true);colorButton->setChecked(true);colorButton->setFocusPolicy(Qt::NoFocus);colorButton->setToolTip(i18n("Show/hide graph"));
         static const QColor colors[]={QColor("#3daee9"),QColor("#e74c3c"),QColor("#2ecc71"),QColor("#f39c12")};
         color=colors[owner->m_rows.size()%4];paintColor();
-        auto *textMode=new QCheckBox(i18n("Text"),this);
-        range=new QCheckBox(i18n("Range"),this);
+        auto *textMode=menu->addAction(i18n("Text"));textMode->setCheckable(true);
+        range=menu->addAction(i18n("Range"));range->setCheckable(true);
         range->setObjectName(QStringLiteral("row_range"));
-        auto *erase=new QPushButton(QStringLiteral("×"),this);erase->setFixedWidth(28);erase->setToolTip(i18n("Remove"));
-        bar->addWidget(visible);bar->addWidget(colorButton);bar->addStretch();bar->addWidget(textMode);bar->addWidget(range);bar->addWidget(erase);layout->addLayout(bar);
+        menu->addSeparator();
+        auto *chooseColor=menu->addAction(i18n("Color…"));
+        auto *erase=menu->addAction(i18n("Remove"));
+        auto *more=new QToolButton(this);more->setText(QStringLiteral("⋮"));more->setAutoRaise(true);more->setMenu(menu);more->setPopupMode(QToolButton::InstantPopup);more->setFixedWidth(23);
         stack=new QStackedWidget(this);
-        formula=new FormulaInput(stack);stack->addWidget(formula);
-        text=new Analitza::ExpressionEdit(stack);text->setMaximumHeight(80);stack->addWidget(text);layout->addWidget(stack);
+        formula=new FormulaInput(stack,true);stack->addWidget(formula);
+        stack->setFixedHeight(formula->height());
+        connect(formula,&FormulaInput::sizeChanged,this,[this]{if(stack->currentIndex()==0)stack->setFixedHeight(formula->height());});
+        text=new Analitza::ExpressionEdit(stack);text->setFixedHeight(58);text->installEventFilter(panel);stack->addWidget(text);
+        bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignTop);bar->addWidget(more,0,Qt::AlignTop);layout->addLayout(bar);
+        connect(formula,&FormulaInput::focused,this,[this]{panel->m_active=this;});
         bounds=new QWidget(this);auto *limits=new QHBoxLayout(bounds);limits->setContentsMargins(0,0,0,0);
         from=new QLineEdit(QStringLiteral("0"),bounds);to=new QLineEdit(QStringLiteral("2*pi"),bounds);
         from->setObjectName(QStringLiteral("row_from"));to->setObjectName(QStringLiteral("row_to"));
@@ -49,29 +63,43 @@ public:
         connect(timer,&QTimer::timeout,this,[this]{panel->update(this);});
         connect(formula,&FormulaInput::expressionEdited,this,[this](const QString &value){if(stack->currentIndex()==0){source=value;timer->start();}});
         connect(text,&QPlainTextEdit::textChanged,this,[this]{if(stack->currentIndex()==1){source=text->toPlainText();timer->start();}});
-        connect(textMode,&QCheckBox::toggled,this,[this](bool on){stack->setCurrentIndex(on?1:0);if(on)text->setText(source);else formula->setExpression(source);});
+        connect(textMode,&QAction::toggled,this,[this](bool on){
+            panel->m_active=this;stack->setCurrentIndex(on?1:0);
+            stack->setFixedHeight(on?text->height():formula->height());
+            if(on){text->setText(source);text->setFocus();}else {formula->setExpression(source);formula->focusEditor();}
+        });
         connect(formula,&FormulaInput::sourceNotSupported,this,[textMode]{textMode->setChecked(true);});
-        connect(range,&QCheckBox::toggled,this,[this](bool on){bounds->setVisible(on);timer->start();});
+        connect(range,&QAction::toggled,this,[this](bool on){bounds->setVisible(on);timer->start();});
         for(auto *limit:{from,to})connect(limit,&QLineEdit::textChanged,this,[this]{timer->start();});
-        connect(visible,&QCheckBox::toggled,this,[this](bool shown){
+        connect(visible,&QAction::toggled,this,[this](bool shown){
             if(panel->m_changing)return;
             QScopedValueRollback<bool> guard(panel->m_changing,true);
             const auto index=panel->m_model->indexForName(id);
             if(index.isValid())panel->m_model->setData(index,shown?Qt::Checked:Qt::Unchecked,Qt::CheckStateRole);
         });
-        connect(colorButton,&QPushButton::clicked,this,[this]{
+        connect(colorButton,&QPushButton::toggled,visible,&QAction::setChecked);
+        connect(visible,&QAction::toggled,colorButton,&QPushButton::setChecked);
+        connect(chooseColor,&QAction::triggered,this,[this]{
             auto chosen=QColorDialog::getColor(color,this);if(!chosen.isValid())return;
             color=chosen;paintColor();QScopedValueRollback<bool> guard(panel->m_changing,true);
             const auto index=panel->m_model->indexForName(id);
             if(index.isValid())index.data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>()->setColor(color);
         });
-        connect(erase,&QPushButton::clicked,this,[this]{panel->remove(this);});
+        connect(erase,&QAction::triggered,this,[this]{panel->remove(this);});
     }
-    void paintColor(){colorButton->setStyleSheet(QStringLiteral("background:%1").arg(color.name()));}
+    bool event(QEvent *event) override {
+        const bool result=QFrame::event(event);
+        if(event->type()==QEvent::LayoutRequest&&layout()){
+            const int desired=layout()->sizeHint().height();
+            if(height()!=desired)setFixedHeight(desired);
+        }
+        return result;
+    }
+    void paintColor(){colorButton->setStyleSheet(QStringLiteral("QPushButton{border:2px solid %1;border-radius:10px;background:transparent}QPushButton:checked{background:%1}").arg(color.name()));}
     FormulaList *panel;
     QString id,source;
     QColor color;
-    QCheckBox *visible,*range;
+    QAction *visible,*range;
     QPushButton *colorButton;
     FormulaInput *formula;
     Analitza::ExpressionEdit *text;
@@ -83,16 +111,26 @@ public:
 };
 
 FormulaList::FormulaList(Analitza::PlotsModel *model,const QSharedPointer<Analitza::Variables> &variables,QWidget *parent)
-    :QScrollArea(parent),m_model(model),m_variables(variables) {
-    setObjectName(QStringLiteral("formula_list"));setWidgetResizable(true);setMinimumWidth(310);
-    auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(3,3,3,3);m_layout->addStretch();setWidget(body);
+    :QWidget(parent),m_model(model),m_variables(variables) {
+    setObjectName(QStringLiteral("formula_list"));setMinimumWidth(310);
+    auto *outer=new QVBoxLayout(this);outer->setContentsMargins(0,0,0,0);
+    auto *tools=new QHBoxLayout;
+    auto *functions=new QComboBox(this);functions->setObjectName(QStringLiteral("shared_functions"));functions->addItem(i18n("Functions…"));
+    const QStringList names=QStringLiteral("sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm").split(QLatin1Char(' '));
+    functions->addItems(names);tools->addWidget(functions);
+    connect(functions,&QComboBox::activated,this,[this,functions](int index){if(index>0)insert(functions->itemText(index),true);functions->setCurrentIndex(0);});
+    const QList<QPair<QString,QString>> buttons={{QStringLiteral("a/b"),QStringLiteral("\\frac{#?}{#?}")},{QStringLiteral("x²"),QStringLiteral("{#0}^{#?}")},{QStringLiteral("√"),QStringLiteral("\\sqrt{#0}")},{QStringLiteral("sin"),QStringLiteral("\\sin\\left(#0\\right)")},{QStringLiteral("cos"),QStringLiteral("\\cos\\left(#0\\right)")},{QStringLiteral("π"),QStringLiteral("\\pi")}};
+    for(const auto &item:buttons){auto *button=new QToolButton(this);button->setText(item.first);button->setFocusPolicy(Qt::NoFocus);tools->addWidget(button);connect(button,&QToolButton::clicked,this,[this,item]{insert(item.second,false);});}
+    tools->addStretch();outer->addLayout(tools);
+    auto *scroll=new QScrollArea(this);scroll->setWidgetResizable(true);outer->addWidget(scroll);
+    auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(3,3,3,3);m_layout->addStretch();scroll->setWidget(body);
     connect(model,&QAbstractItemModel::rowsInserted,this,[this]{sync();});
     connect(model,&QAbstractItemModel::rowsRemoved,this,[this]{sync();});
     connect(model,&QAbstractItemModel::modelReset,this,[this]{sync();});
     connect(model,&QAbstractItemModel::dataChanged,this,[this]{sync();});
     sync();
 }
-void FormulaList::append(){auto *row=new FormulaRow(this);m_rows.append(row);m_layout->insertWidget(m_layout->count()-1,row);}
+void FormulaList::append(){auto *row=new FormulaRow(this);m_rows.append(row);if(!m_active)m_active=row;m_layout->insertWidget(m_layout->count()-1,row);}
 void FormulaList::sync(){
     if(m_changing)return;
     QScopedValueRollback<bool> guard(m_changing,true);
@@ -155,5 +193,27 @@ void FormulaList::remove(FormulaRow *row){
     const auto index=m_model->indexForName(row->id);if(index.isValid())m_model->removeRow(index.row());
     m_rows.removeOne(row);m_layout->removeWidget(row);row->deleteLater();
     if(m_rows.isEmpty()||!m_rows.last()->source.isEmpty())append();
+    if(m_active==row)m_active=m_rows.last();
 }
 void FormulaList::refresh(){for(auto *row:QList<FormulaRow *>(m_rows))if(!row->source.isEmpty())update(row);}
+
+bool FormulaList::eventFilter(QObject *watched,QEvent *event){
+    if(event->type()==QEvent::FocusIn)for(auto *row:m_rows)if(row->text==watched)m_active=row;
+    return QWidget::eventFilter(watched,event);
+}
+void FormulaList::insert(const QString &value,bool function){
+    if(!m_active&&!m_rows.isEmpty())m_active=m_rows.first();
+    if(!m_active)return;
+    if(m_active->stack->currentIndex()==0){if(function)m_active->formula->insertFunction(value);else m_active->formula->insertLatex(value);}
+    else {
+        QString source=value;
+        if(function)source+=QStringLiteral("()");
+        else if(value.contains(QStringLiteral("frac")))source=QStringLiteral("()/()");
+        else if(value.contains(QStringLiteral("sqrt")))source=QStringLiteral("sqrt()");
+        else if(value.contains(QStringLiteral("sin")))source=QStringLiteral("sin()");
+        else if(value.contains(QStringLiteral("cos")))source=QStringLiteral("cos()");
+        else if(value.contains(QStringLiteral("pi")))source=QStringLiteral("pi");
+        else source=QStringLiteral("^()");
+        m_active->text->setFocus();m_active->text->insertPlainText(source);
+    }
+}

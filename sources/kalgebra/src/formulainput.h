@@ -13,6 +13,8 @@ public:
     Q_INVOKABLE void inputChanged(const QString &expression, const QString &error);
     Q_INVOKABLE void unsupportedSource(const QString &error);
     Q_INVOKABLE void submit();
+    Q_INVOKABLE void focused();
+    Q_INVOKABLE void resized(int height);
 Q_SIGNALS:
     void sourceChanged(const QString &source);
 private:
@@ -23,10 +25,14 @@ class FormulaInput : public QWidget
 {
     Q_OBJECT
 public:
-    explicit FormulaInput(QWidget *parent = nullptr);
+    explicit FormulaInput(QWidget *parent = nullptr, bool compact = false);
     void setExpression(const QString &expression);
     bool isValid() const { return m_valid; }
+    bool isReady() const { return m_ready; }
     void focusEditor();
+    void insertLatex(const QString &latex);
+    void insertFunction(const QString &name);
+    void resizeEditor(int height);
     Q_INVOKABLE void ready();
     Q_INVOKABLE void inputChanged(const QString &expression, const QString &error);
     Q_INVOKABLE void unsupportedSource(const QString &error);
@@ -37,10 +43,13 @@ Q_SIGNALS:
     void validityChanged(bool valid);
     void sourceNotSupported(const QString &error);
     void submitRequested();
+    void focused();
+    void sizeChanged();
 private:
     QWebEngineView *m_view;
     QLabel *m_status;
     QString m_source;
     bool m_ready = false;
     bool m_valid = false;
+    bool m_compact = false;
 };

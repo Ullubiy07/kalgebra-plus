@@ -1,6 +1,9 @@
 #include "formulainput.h"
 #include <QFile>
+#include <QApplication>
 #include <QLabel>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QPalette>
 #include <QStandardPaths>
 #include <QVBoxLayout>
@@ -18,13 +21,18 @@ void FormulaBridge::ready() { m_owner->ready(); }
 void FormulaBridge::inputChanged(const QString &expression, const QString &error) { m_owner->inputChanged(expression,error); }
 void FormulaBridge::unsupportedSource(const QString &error) { m_owner->unsupportedSource(error); }
 void FormulaBridge::submit() { m_owner->submit(); }
+void FormulaBridge::focused() { Q_EMIT m_owner->focused(); }
+void FormulaBridge::resized(int height) { m_owner->resizeEditor(height); }
 
-FormulaInput::FormulaInput(QWidget *parent) : QWidget(parent)
+FormulaInput::FormulaInput(QWidget *parent, bool compact) : QWidget(parent), m_compact(compact)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     m_view = new QWebEngineView(this);
-    m_view->setMinimumHeight(180);
+    connect(qApp,&QApplication::focusChanged,this,[this](QWidget *,QWidget *now){
+        if(now&&(now==m_view||m_view->isAncestorOf(now)))Q_EMIT focused();
+    });
+    if(compact)m_view->setFixedHeight(64);else m_view->setMinimumHeight(180);
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
@@ -33,6 +41,7 @@ FormulaInput::FormulaInput(QWidget *parent) : QWidget(parent)
     m_status->hide();
     layout->addWidget(m_view);
     layout->addWidget(m_status);
+    if(compact)setFixedHeight(64);
     auto *channel = new QWebChannel(m_view->page());
     channel->registerObject(QStringLiteral("editorBridge"), new FormulaBridge(this));
     m_view->page()->setWebChannel(channel);
@@ -47,6 +56,7 @@ FormulaInput::FormulaInput(QWidget *parent) : QWidget(parent)
         return;
     }
     QString html = QString::fromUtf8(file.readAll());
+    html.replace(QStringLiteral("__COMPACT__"),compact?QStringLiteral("compact"):QString());
     html.replace(QStringLiteral("__BG__"), background.name());
     html.replace(QStringLiteral("__FG__"), palette().color(QPalette::Text).name());
     html.replace(QStringLiteral("__ACCENT__"), palette().color(QPalette::Highlight).name());
@@ -60,7 +70,20 @@ void FormulaInput::setExpression(const QString &expression)
     if (m_ready) Q_EMIT sourceChanged(expression);
 }
 
-void FormulaInput::focusEditor() { m_view->setFocus(); }
+void FormulaInput::focusEditor() { Q_EMIT focused();m_view->setFocus(); }
+static QString jsString(const QString &value) { return QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact))+QStringLiteral("[0]"); }
+void FormulaInput::insertLatex(const QString &latex) {
+    if(m_ready)m_view->page()->runJavaScript(QStringLiteral("field.focus();field.executeCommand(['insert',%1]);send();").arg(jsString(latex)));
+}
+void FormulaInput::insertFunction(const QString &name) {
+    if(m_ready)m_view->page()->runJavaScript(QStringLiteral("functionSelect.value=%1;functionSelect.onchange();").arg(jsString(name)));
+}
+void FormulaInput::resizeEditor(int height) {
+    if(!m_compact)return;
+    m_view->setFixedHeight(qBound(48,height,500));
+    setFixedHeight(m_view->height()+(m_status->isHidden()?0:m_status->heightForWidth(qMax(80,width()))+layout()->spacing()));
+    Q_EMIT sizeChanged();
+}
 void FormulaInput::ready() { m_ready = true; Q_EMIT sourceChanged(m_source); }
 
 void FormulaInput::inputChanged(const QString &expression, const QString &error)
@@ -68,6 +91,7 @@ void FormulaInput::inputChanged(const QString &expression, const QString &error)
     m_valid = error.isEmpty() && !expression.isEmpty();
     m_status->setText(error);
     m_status->setVisible(!error.isEmpty());
+    if(m_compact)resizeEditor(m_view->height());
     if (error.isEmpty()) { m_source = expression; Q_EMIT expressionEdited(expression); }
     Q_EMIT validityChanged(m_valid);
 }
@@ -77,6 +101,7 @@ void FormulaInput::unsupportedSource(const QString &error)
     m_valid = false;
     m_status->setText(error);
     m_status->show();
+    if(m_compact)resizeEditor(m_view->height());
     Q_EMIT sourceNotSupported(error);
 }
 

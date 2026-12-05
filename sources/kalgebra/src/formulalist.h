@@ -1,11 +1,12 @@
 #pragma once
-#include <QScrollArea>
+#include <QWidget>
+#include <QPointer>
 #include <QSharedPointer>
 #include <QList>
 namespace Analitza { class PlotsModel; class Variables; }
 class QVBoxLayout;
 class FormulaRow;
-class FormulaList : public QScrollArea {
+class FormulaList : public QWidget {
     Q_OBJECT
 public:
     FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Analitza::Variables> &variables, QWidget *parent=nullptr);
@@ -13,6 +14,8 @@ public:
 private:
     friend class FormulaRow;
     void append();
+    void insert(const QString &value, bool function);
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void sync();
     void update(FormulaRow *row);
     void remove(FormulaRow *row);
@@ -20,5 +23,6 @@ private:
     QSharedPointer<Analitza::Variables> m_variables;
     QVBoxLayout *m_layout;
     QList<FormulaRow *> m_rows;
+    QPointer<FormulaRow> m_active;
     bool m_changing=false;
 };
