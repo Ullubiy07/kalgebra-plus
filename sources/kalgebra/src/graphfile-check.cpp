@@ -174,6 +174,7 @@ int main(int argc, char **argv)
         { QStringLiteral("rows"), QJsonArray { surface } }, { QStringLiteral("parameters"), QJsonObject() },
         { QStringLiteral("view"),
             QJsonObject { { QStringLiteral("rotation"), QJsonArray { -60, 0, -135 } },
+                { QStringLiteral("center"), QJsonArray { 0, 0, 2 } },
                 { QStringLiteral("fieldOfView"), 25 }, { QStringLiteral("planeDepth"), 0 } } } };
     auto *model2d = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     auto *model3d = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions3d"));
@@ -187,11 +188,25 @@ int main(int argc, char **argv)
     }
     auto *graph = window.findChild<Analitza::PlotsView3DES *>();
     if (graph->rotationAngles() != QVector3D(-60, 0, -135) || graph->fieldOfView() != 25
-        || graph->referencePlaneDepth() != 0) {
+        || graph->referencePlaneDepth() != 0 || graph->viewCenter() != QVector3D(0, 0, 2)) {
         return fail("3D view not restored");
     }
     if (!save(temp.filePath(QStringLiteral("saved3d.kalgebra")), 3)) {
         return fail("3D save failed");
+    }
+    auto legacy3d = graph3d;
+    auto legacyView = legacy3d.value(QStringLiteral("view")).toObject();
+    legacyView.remove(QStringLiteral("center"));
+    legacy3d[QStringLiteral("view")] = legacyView;
+    if (!window.openGraphFile(write(QStringLiteral("legacy3d.kalgebra"), legacy3d), &error)
+        || !graph->viewCenter().isNull()
+        || !window.openGraphFile(temp.filePath(QStringLiteral("saved3d.kalgebra")), &error)
+        || graph->viewCenter() != QVector3D(0, 0, 2)) {
+        return fail("3D center must round-trip and default to zero in older files");
+    }
+    graph->rotate(10, 5);
+    if (graph->viewCenter() != QVector3D(0, 0, 2)) {
+        return fail("rotation must preserve the saved 3D center");
     }
     graph->setViewport(QRectF(0, 0, 600, 500));
     const auto beforePinch = graph->fieldOfView();

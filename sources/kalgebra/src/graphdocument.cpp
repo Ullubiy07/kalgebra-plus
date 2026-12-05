@@ -99,7 +99,8 @@ bool validDocument(const QJsonObject &document)
         const auto rect = view.value(QStringLiteral("viewport")).toArray();
         return rect[2].toDouble() > 0 && rect[3].toDouble() < 0;
     }
-    return finiteArray(view.value(QStringLiteral("rotation")), 3)
+    return (!view.contains(QStringLiteral("center")) || finiteArray(view.value(QStringLiteral("center")), 3))
+        && finiteArray(view.value(QStringLiteral("rotation")), 3)
         && view.value(QStringLiteral("fieldOfView")).isDouble()
         && view.value(QStringLiteral("fieldOfView")).toDouble() >= 1
         && view.value(QStringLiteral("fieldOfView")).toDouble() <= 140
@@ -179,7 +180,9 @@ void KAlgebra::saveGraphFile(const QString &path, int dimension, std::function<v
             { QStringLiteral("labels"), int(m_graph2d->ticksShown()) } };
     } else {
         const auto rotation = m_graph3d->rotationAngles();
+        const auto center = m_graph3d->viewCenter();
         view = { { QStringLiteral("rotation"), QJsonArray { rotation.x(), rotation.y(), rotation.z() } },
+            { QStringLiteral("center"), QJsonArray { center.x(), center.y(), center.z() } },
             { QStringLiteral("fieldOfView"), m_graph3d->fieldOfView() },
             { QStringLiteral("planeDepth"), m_graph3d->referencePlaneDepth() } };
     }
@@ -266,8 +269,10 @@ bool KAlgebra::openGraphFile(const QString &path, QString *error)
         }
     } else {
         const auto rotation = view.value(QStringLiteral("rotation")).toArray();
+        const auto center = view.value(QStringLiteral("center")).toArray();
         m_graph3d->restoreView(QVector3D(rotation[0].toDouble(), rotation[1].toDouble(), rotation[2].toDouble()),
-            view.value(QStringLiteral("fieldOfView")).toDouble(), view.value(QStringLiteral("planeDepth")).toDouble());
+            view.value(QStringLiteral("fieldOfView")).toDouble(), view.value(QStringLiteral("planeDepth")).toDouble(),
+            center.isEmpty() ? QVector3D() : QVector3D(center[0].toDouble(), center[1].toDouble(), center[2].toDouble()));
     }
     m_tabs->setCurrentIndex(dimension == 2 ? 1 : 2);
     m_graphFiles[dimension - 2] = QFileInfo(path).absoluteFilePath();

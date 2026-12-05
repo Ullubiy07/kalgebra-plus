@@ -181,6 +181,7 @@ void Plotter3DES::initGL()
 
 void Plotter3DES::resetViewport()
 {
+    m_viewCenter = QVector3D();
     m_rot.setToIdentity();
     resetViewPrivate(QVector3D(-45, 0, -135));
     renderGL();
@@ -192,6 +193,7 @@ void Plotter3DES::resetViewPrivate(const QVector3D& rot)
     m_rot.rotate(rot.x(), 1, 0, 0);
     m_rot.rotate(rot.y(), 0, 1, 0);
     m_rot.rotate(rot.z(), 0, 0, 1);
+    m_rot.translate(-m_viewCenter);
     m_simpleRotationVector = rot;
 }
 
@@ -533,12 +535,14 @@ void Plotter3DES::drawAxes()
     program.disableAttributeArray(vertexLocation);
 }
 
-void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth)
+void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth, const QVector3D &center)
 {
     if (!std::isfinite(rotation.x()) || !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())
-        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)) {
+        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)
+        || !std::isfinite(center.x()) || !std::isfinite(center.y()) || !std::isfinite(center.z())) {
         return;
     }
+    m_viewCenter = center;
     m_rot.setToIdentity();
     resetViewPrivate(rotation);
     m_scale = fieldOfView;

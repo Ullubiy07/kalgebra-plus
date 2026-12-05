@@ -1171,171 +1171,6 @@
 +                p.restore();
 +            }
 +        }
---- a/analitzaplot/plotter3d_es.cpp
-+++ b/analitzaplot/plotter3d_es.cpp
-@@ -30,0 +31,2 @@
-+#include <array>
-+#include <map>
-@@ -58,4 +60,37 @@
--    const auto offsetNormal = 3*sizeof(float)*surf->vertices().size();
--    const auto offsetEnd = offsetNormal + 3*sizeof(float)*surf->normals().size();
--    buffer.allocate(surf->vertices().constData(), offsetEnd);
--    buffer.write(offsetNormal, surf->normals().constData(), 3*sizeof(float)*surf->normals().size());
-+    const auto vertices = surf->vertices();
-+    auto normals = surf->normals();
-+    if (normals.size() != vertices.size()) {
-+        // Parametric backends store one normal per face. Average adjacent
-+        // consistently oriented faces for smooth lighting at shared vertices.
-+        using Position = std::array<float, 3>;
-+        auto position = [](const QVector3D &vertex) {
-+            return Position { vertex.x(), vertex.y(), vertex.z() };
-+        };
-+        auto finite = [](const QVector3D &vertex) {
-+            return std::isfinite(vertex.x()) && std::isfinite(vertex.y()) && std::isfinite(vertex.z());
-+        };
-+        std::map<Position, QVector3D> sharedNormals;
-+        const auto indexes = surf->indexes();
-+        for (qsizetype i = 0; i + 2 < indexes.size(); i += 3) {
-+            const auto &a = vertices[indexes[i]];
-+            const auto &b = vertices[indexes[i + 1]];
-+            const auto &c = vertices[indexes[i + 2]];
-+            if (!finite(a) || !finite(b) || !finite(c)) {
-+                continue;
-+            }
-+            const auto faceNormal = QVector3D::crossProduct(b - a, c - a);
-+            for (const auto &vertex : { a, b, c }) {
-+                sharedNormals[position(vertex)] += faceNormal;
-+            }
-+        }
-+        normals.resize(vertices.size());
-+        for (qsizetype i = 0; i < vertices.size(); ++i) {
-+            normals[i] = finite(vertices[i]) ? sharedNormals[position(vertices[i])].normalized() : QVector3D();
-+        }
-+    }
-+
-+    const auto offsetNormal = sizeof(QVector3D) * vertices.size();
-+    const auto normalBytes = sizeof(QVector3D) * normals.size();
-+    buffer.allocate(offsetNormal + normalBytes);
-+    buffer.write(0, vertices.constData(), offsetNormal);
-+    buffer.write(offsetNormal, normals.constData(), normalBytes);
-@@ -99,21 +134,41 @@
--    //TODO: provide GLSL version
--    program.addShaderFromSourceCode(QOpenGLShader::Vertex,
--        "attribute highp vec4 vertex;\n"
--        "attribute highp vec4 normal;\n"
--        "uniform highp mat4 matrix;\n"
--
--        "void main(void)\n"
--        "{\n"
--        "   gl_Position = matrix * vertex;\n"
--        "}"
--    );
--    program.addShaderFromSourceCode(QOpenGLShader::Fragment,
--        "uniform mediump vec4 color;\n"
--
--        "void main(void)\n"
--        "{\n"
--        "   highp float w = 10.*gl_FragCoord.w;\n"
--        "   highp vec4 zvec = vec4(w, w, w, 1.0);"
--        "   gl_FragColor = mix(color, zvec, vec4(.5,.5,.5,1.));\n"
--        "}"
--    );
-+    program.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
-+        attribute highp vec4 vertex;
-+        attribute highp vec3 normal;
-+        uniform highp mat4 matrix;
-+        uniform highp mat4 modelView;
-+        uniform highp mat3 normalMatrix;
-+        varying highp vec3 eyePosition;
-+        varying highp vec3 eyeNormal;
-+
-+        void main()
-+        {
-+            gl_Position = matrix * vertex;
-+            eyePosition = (modelView * vertex).xyz;
-+            eyeNormal = normalMatrix * normal;
-+        }
-+    )");
-+    program.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
-+        uniform mediump vec4 color;
-+        uniform bool lighting;
-+        varying highp vec3 eyePosition;
-+        varying highp vec3 eyeNormal;
-+
-+        void main()
-+        {
-+            if (!lighting) {
-+                gl_FragColor = color;
-+                return;
-+            }
-+            highp vec3 viewDirection = normalize(-eyePosition);
-+            highp vec3 n = normalize(eyeNormal);
-+            // Both sides of an open mathematical surface receive light.
-+            if (dot(n, viewDirection) < 0.0)
-+                n = -n;
-+            highp vec3 lightDirection = normalize(vec3(-0.4, 0.65, 1.0));
-+            highp float diffuse = max(dot(n, lightDirection), 0.0);
-+            highp vec3 halfway = normalize(lightDirection + viewDirection);
-+            highp float specular = diffuse > 0.0 ? pow(max(dot(n, halfway), 0.0), 32.0) : 0.0;
-+            highp vec3 shaded = color.rgb * (0.25 + 0.75 * diffuse) + vec3(0.3 * specular);
-+            gl_FragColor = vec4(shaded, color.a);
-+        }
-+    )");
-@@ -167,0 +223,3 @@
-+    program.setUniformValue("modelView", m_rot);
-+    program.setUniformValue("normalMatrix", m_rot.normalMatrix());
-+    program.setUniformValue("lighting", false);
-@@ -171 +229 @@
--    GLenum mode;
-+    GLenum mode = GL_TRIANGLES;
-@@ -197,0 +256,3 @@
-+            if (surf->indexes().isEmpty()) {
-+                continue;
-+            }
-@@ -206,0 +268 @@
-+            program.setUniformValue("lighting", mode == GL_TRIANGLES);
-@@ -216,4 +278 @@
--            if (mode == GL_TRIANGLES) {
--                program.setUniformValue("color", QColor(Qt::black));
--                glDrawElements(GL_POINTS, surf->indexes().size(), GL_UNSIGNED_INT, surf->indexes().constData());
--            }
-+            program.setUniformValue("lighting", false);
-@@ -386 +445 @@
--        Q_ASSERT(!surf->indexes().isEmpty());
-+        // A surface may be undefined throughout the current parameter range.
-@@ -474,0 +534,21 @@
-+}
-+
-+void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth)
-+{
-+    if (!std::isfinite(rotation.x()) || !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())
-+        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)) {
-+        return;
-+    }
-+    m_rot.setToIdentity();
-+    resetViewPrivate(rotation);
-+    m_scale = fieldOfView;
-+    m_depth = planeDepth;
-+    setViewport(m_viewport);
-+}
-+
-+void Plotter3DES::setReferencePlaneDepth(float depth)
-+{
-+    if (std::isfinite(depth)) {
-+        m_depth = depth;
-+        renderGL();
-+    }
---- a/analitzaplot/plotter3d_es.h
-+++ b/analitzaplot/plotter3d_es.h
-@@ -132,0 +133,5 @@
-+        void setReferencePlaneDepth(float depth);
-+        float referencePlaneDepth() const { return m_depth; }
-+        qreal fieldOfView() const { return m_scale; }
-+        QVector3D rotationAngles() const { return m_simpleRotationVector; }
-+        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth);
-@@ -163 +168 @@
--        const GLfloat m_depth;
-+        GLfloat m_depth;
 --- a/analitzawidgets/plotsview3d_es.cpp
 +++ b/analitzawidgets/plotsview3d_es.cpp
 @@ -28,0 +29,2 @@
@@ -1496,3 +1331,178 @@
 -        r_lim=viewport.right();
 +        l_lim = qMin(viewport.top(), viewport.bottom());
 +        r_lim = qMax(viewport.top(), viewport.bottom());
+--- a/analitzaplot/plotter3d_es.cpp
++++ b/analitzaplot/plotter3d_es.cpp
+@@ -30,0 +31,2 @@
++#include <array>
++#include <map>
+@@ -58,4 +60,37 @@
+-    const auto offsetNormal = 3*sizeof(float)*surf->vertices().size();
+-    const auto offsetEnd = offsetNormal + 3*sizeof(float)*surf->normals().size();
+-    buffer.allocate(surf->vertices().constData(), offsetEnd);
+-    buffer.write(offsetNormal, surf->normals().constData(), 3*sizeof(float)*surf->normals().size());
++    const auto vertices = surf->vertices();
++    auto normals = surf->normals();
++    if (normals.size() != vertices.size()) {
++        // Parametric backends store one normal per face. Average adjacent
++        // consistently oriented faces for smooth lighting at shared vertices.
++        using Position = std::array<float, 3>;
++        auto position = [](const QVector3D &vertex) {
++            return Position { vertex.x(), vertex.y(), vertex.z() };
++        };
++        auto finite = [](const QVector3D &vertex) {
++            return std::isfinite(vertex.x()) && std::isfinite(vertex.y()) && std::isfinite(vertex.z());
++        };
++        std::map<Position, QVector3D> sharedNormals;
++        const auto indexes = surf->indexes();
++        for (qsizetype i = 0; i + 2 < indexes.size(); i += 3) {
++            const auto &a = vertices[indexes[i]];
++            const auto &b = vertices[indexes[i + 1]];
++            const auto &c = vertices[indexes[i + 2]];
++            if (!finite(a) || !finite(b) || !finite(c)) {
++                continue;
++            }
++            const auto faceNormal = QVector3D::crossProduct(b - a, c - a);
++            for (const auto &vertex : { a, b, c }) {
++                sharedNormals[position(vertex)] += faceNormal;
++            }
++        }
++        normals.resize(vertices.size());
++        for (qsizetype i = 0; i < vertices.size(); ++i) {
++            normals[i] = finite(vertices[i]) ? sharedNormals[position(vertices[i])].normalized() : QVector3D();
++        }
++    }
++
++    const auto offsetNormal = sizeof(QVector3D) * vertices.size();
++    const auto normalBytes = sizeof(QVector3D) * normals.size();
++    buffer.allocate(offsetNormal + normalBytes);
++    buffer.write(0, vertices.constData(), offsetNormal);
++    buffer.write(offsetNormal, normals.constData(), normalBytes);
+@@ -99,21 +134,41 @@
+-    //TODO: provide GLSL version
+-    program.addShaderFromSourceCode(QOpenGLShader::Vertex,
+-        "attribute highp vec4 vertex;\n"
+-        "attribute highp vec4 normal;\n"
+-        "uniform highp mat4 matrix;\n"
+-
+-        "void main(void)\n"
+-        "{\n"
+-        "   gl_Position = matrix * vertex;\n"
+-        "}"
+-    );
+-    program.addShaderFromSourceCode(QOpenGLShader::Fragment,
+-        "uniform mediump vec4 color;\n"
+-
+-        "void main(void)\n"
+-        "{\n"
+-        "   highp float w = 10.*gl_FragCoord.w;\n"
+-        "   highp vec4 zvec = vec4(w, w, w, 1.0);"
+-        "   gl_FragColor = mix(color, zvec, vec4(.5,.5,.5,1.));\n"
+-        "}"
+-    );
++    program.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
++        attribute highp vec4 vertex;
++        attribute highp vec3 normal;
++        uniform highp mat4 matrix;
++        uniform highp mat4 modelView;
++        uniform highp mat3 normalMatrix;
++        varying highp vec3 eyePosition;
++        varying highp vec3 eyeNormal;
++
++        void main()
++        {
++            gl_Position = matrix * vertex;
++            eyePosition = (modelView * vertex).xyz;
++            eyeNormal = normalMatrix * normal;
++        }
++    )");
++    program.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
++        uniform mediump vec4 color;
++        uniform bool lighting;
++        varying highp vec3 eyePosition;
++        varying highp vec3 eyeNormal;
++
++        void main()
++        {
++            if (!lighting) {
++                gl_FragColor = color;
++                return;
++            }
++            highp vec3 viewDirection = normalize(-eyePosition);
++            highp vec3 n = normalize(eyeNormal);
++            // Both sides of an open mathematical surface receive light.
++            if (dot(n, viewDirection) < 0.0)
++                n = -n;
++            highp vec3 lightDirection = normalize(vec3(-0.4, 0.65, 1.0));
++            highp float diffuse = max(dot(n, lightDirection), 0.0);
++            highp vec3 halfway = normalize(lightDirection + viewDirection);
++            highp float specular = diffuse > 0.0 ? pow(max(dot(n, halfway), 0.0), 32.0) : 0.0;
++            highp vec3 shaded = color.rgb * (0.25 + 0.75 * diffuse) + vec3(0.3 * specular);
++            gl_FragColor = vec4(shaded, color.a);
++        }
++    )");
+@@ -128,0 +184 @@
++    m_viewCenter = QVector3D();
+@@ -139,0 +196 @@
++    m_rot.translate(-m_viewCenter);
+@@ -167,0 +225,3 @@
++    program.setUniformValue("modelView", m_rot);
++    program.setUniformValue("normalMatrix", m_rot.normalMatrix());
++    program.setUniformValue("lighting", false);
+@@ -171 +231 @@
+-    GLenum mode;
++    GLenum mode = GL_TRIANGLES;
+@@ -197,0 +258,3 @@
++            if (surf->indexes().isEmpty()) {
++                continue;
++            }
+@@ -206,0 +270 @@
++            program.setUniformValue("lighting", mode == GL_TRIANGLES);
+@@ -216,4 +280 @@
+-            if (mode == GL_TRIANGLES) {
+-                program.setUniformValue("color", QColor(Qt::black));
+-                glDrawElements(GL_POINTS, surf->indexes().size(), GL_UNSIGNED_INT, surf->indexes().constData());
+-            }
++            program.setUniformValue("lighting", false);
+@@ -386 +447 @@
+-        Q_ASSERT(!surf->indexes().isEmpty());
++        // A surface may be undefined throughout the current parameter range.
+@@ -474,0 +536,23 @@
++}
++
++void Plotter3DES::restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth, const QVector3D &center)
++{
++    if (!std::isfinite(rotation.x()) || !std::isfinite(rotation.y()) || !std::isfinite(rotation.z())
++        || !std::isfinite(fieldOfView) || fieldOfView < 1 || fieldOfView > 140 || !std::isfinite(planeDepth)
++        || !std::isfinite(center.x()) || !std::isfinite(center.y()) || !std::isfinite(center.z())) {
++        return;
++    }
++    m_viewCenter = center;
++    m_rot.setToIdentity();
++    resetViewPrivate(rotation);
++    m_scale = fieldOfView;
++    m_depth = planeDepth;
++    setViewport(m_viewport);
++}
++
++void Plotter3DES::setReferencePlaneDepth(float depth)
++{
++    if (std::isfinite(depth)) {
++        m_depth = depth;
++        renderGL();
++    }
+--- a/analitzaplot/plotter3d_es.h
++++ b/analitzaplot/plotter3d_es.h
+@@ -132,0 +133,7 @@
++        void setReferencePlaneDepth(float depth);
++        float referencePlaneDepth() const { return m_depth; }
++        qreal fieldOfView() const { return m_scale; }
++        QVector3D rotationAngles() const { return m_simpleRotationVector; }
++        QVector3D viewCenter() const { return m_viewCenter; }
++        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth,
++                         const QVector3D &center = QVector3D());
+@@ -163 +170 @@
+-        const GLfloat m_depth;
++        GLfloat m_depth;
+@@ -165,0 +173 @@
++        QVector3D m_viewCenter;

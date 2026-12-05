@@ -134,7 +134,9 @@ class ANALITZAPLOT_EXPORT Plotter3DES : private QOpenGLFunctions
         float referencePlaneDepth() const { return m_depth; }
         qreal fieldOfView() const { return m_scale; }
         QVector3D rotationAngles() const { return m_simpleRotationVector; }
-        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth);
+        QVector3D viewCenter() const { return m_viewCenter; }
+        void restoreView(const QVector3D &rotation, qreal fieldOfView, float planeDepth,
+                         const QVector3D &center = QVector3D());
 
     protected:
         void addPlots(PlotItem* item);
@@ -168,6 +170,7 @@ class ANALITZAPLOT_EXPORT Plotter3DES : private QOpenGLFunctions
         GLfloat m_depth;
         qreal m_scale;
         QMatrix4x4 m_rot;
+        QVector3D m_viewCenter;
         QVector3D m_rotFixed;
         CartesianAxis m_currentAxisIndicator;
         bool m_simpleRotation;
