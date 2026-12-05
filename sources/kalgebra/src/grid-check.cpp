@@ -11,6 +11,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QEnterEvent>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -18,6 +19,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTabWidget>
 #include <QThread>
 #include <QToolButton>
@@ -322,7 +324,7 @@ int main(int argc, char **argv)
     pageFor(last)->runJavaScript(
         QStringLiteral(
             "document.body.classList.contains('compact') && getComputedStyle(document.querySelector('.tools')).display "
-            "=== 'none' && !document.querySelector('.examples')"),
+            "=== 'none' && !document.querySelector('.examples') && getComputedStyle(field).outlineStyle === 'none'"),
         [&](const QVariant &value) {
             compactChecked = true;
             compactValid = value.toBool();
@@ -506,13 +508,54 @@ int main(int argc, char **argv)
         return fail("keyboard navigation must follow the reordered blocks");
     }
     auto *corner = imported->findChild<QWidget *>(QStringLiteral("row_drag_handle"));
-    const QPoint cornerPosition = corner->mapTo(imported, QPoint());
-    if (cornerPosition != QPoint(imported->width() - corner->width(), 0)) {
-        return fail("the control block must touch the row's upper-right corner");
-    }
     auto *cornerCircle = imported->findChild<QPushButton *>(QStringLiteral("row_color"));
-    if (cornerCircle->mapTo(corner, cornerCircle->rect().center()) != corner->rect().center()) {
-        return fail("the circle must be centered horizontally and vertically inside its corner block");
+    const QPoint circleCenter = cornerCircle->mapTo(imported, cornerCircle->rect().center());
+    if (std::abs(circleCenter.y() - imported->rect().center().y()) > 1 || corner->autoFillBackground()) {
+        return fail("the circle must be vertically centered in the entire row without a filled control block");
+    }
+    if (emptyRow->height() > last->height() + 10) {
+        return fail("empty rows must fit their editors without extra vertical space");
+    }
+    auto *scroll = list->findChild<QScrollArea *>();
+    if (scroll->frameShape() != QFrame::NoFrame || scroll->focusPolicy() != Qt::NoFocus) {
+        return fail("the whole scrolling editor must not draw a hover or focus frame");
+    }
+    auto leftBorder = [](QWidget *row) {
+        const auto image = row->grab().toImage();
+        return image.pixelColor(0, image.height() / 2);
+    };
+    last->focusEditor();
+    settle();
+    const QColor ordinaryBorder = leftBorder(imported);
+    const QColor activeBorder = leftBorder(emptyRow);
+    QEnterEvent enterOtherRow(QPointF(1, 1), QPointF(1, 1), imported->mapToGlobal(QPoint(1, 1)));
+    QApplication::sendEvent(imported, &enterOtherRow);
+    if (leftBorder(imported) != ordinaryBorder || leftBorder(emptyRow) != activeBorder) {
+        return fail("moving the pointer must not move the active row's highlight");
+    }
+    importedInput->focusEditor();
+    settle();
+    if (leftBorder(imported) == ordinaryBorder || leftBorder(emptyRow) == activeBorder) {
+        return fail("the outline must move with the text cursor to the active row only");
+    }
+    if (functions->itemText(0) != QStringLiteral("Functions")) {
+        return fail("the function selector must say Functions without an ellipsis");
+    }
+    bool contextMenuChecked = false;
+    bool contextMenuBlocked = false;
+    pageFor(importedInput)
+        ->runJavaScript(QStringLiteral("(() => { const event = new MouseEvent('contextmenu', "
+                                       "{bubbles:true,cancelable:true,composed:true,button:2});"
+                                       "return !field.dispatchEvent(event) && field.menuItems.length === 0; })()"),
+            [&](const QVariant &value) {
+                contextMenuChecked = true;
+                contextMenuBlocked = value.toBool();
+            });
+    if (!wait([&] {
+            return contextMenuChecked;
+        })
+        || !contextMenuBlocked) {
+        return fail("right-click in a formula must not open MathLive's unsupported matrix menu");
     }
     auto *options = imported->findChild<QMenu *>(QStringLiteral("row_options_menu"));
     const bool shownBeforeMenu = cornerCircle->isChecked();
@@ -571,8 +614,9 @@ int main(int argc, char **argv)
             return fail("the shared toolbar must not contain removed template buttons");
         }
     }
-    puts("PASS: corner controls are flush, right-click opens options, left-click toggles visibility and toolbar "
-         "mirrors the dock");
+    puts("PASS: circles are centered in their rows without a background block, only the active row is highlighted and "
+         "the scrolling area has no frame");
+    puts("PASS: right-click opens options, left-click toggles visibility and Functions/Add mirror the dock");
     puts("PASS: blocks reorder without recreating editors; ranges and plots survive, navigation follows their order");
     puts("PASS: empty rows persist, Backspace removes only its row, and the final row cannot be removed");
     puts("PASS: List opens by default and the legacy Add editor is preserved but hidden");

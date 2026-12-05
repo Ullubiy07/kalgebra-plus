@@ -51,15 +51,6 @@ math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle) {
   display:none}
 
 
-.examples {
-  margin-top:7px;
-  display:flex;
-  gap:4px;
-  align-items:center;
-  font-size:11px;
-  opacity:.85}
-
-
 .compact .tools {
   display:none}
 
@@ -70,4 +61,7 @@ math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle) {
 .compact math-field {
   min-height:44px;
   border:0;
+  border-radius:0;
+  outline:none;
+  box-shadow:none;
   background:transparent}

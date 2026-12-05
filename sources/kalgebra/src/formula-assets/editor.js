@@ -4,6 +4,12 @@ api.MathfieldElement.fontsDirectory = './fonts';
 api.MathfieldElement.soundsDirectory = null;
 api.MathfieldElement.restoreFocusWhenDocumentFocused = false;
 const field = document.getElementById('formula');
+// Formula rows use the native circle menu; MathLive's matrix menu is not part
+// of the supported input. Capture the event before it reaches the math field.
+document.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 let bridge = null;
 function send() {
   if (!bridge)
@@ -93,6 +99,7 @@ document.querySelectorAll('[data-insert]').forEach(button => button.onclick = ()
   send();
 });
 new QWebChannel(qt.webChannelTransport, channel => {
+  field.menuItems = [];
   bridge = channel.objects.editorBridge;
   bridge.sourceChanged.connect(setExpression);
   bridge.ready();

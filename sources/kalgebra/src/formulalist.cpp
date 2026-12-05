@@ -52,12 +52,14 @@ public:
         setFrameShape(QFrame::NoFrame);
         setAcceptDrops(true);
         setProperty("formula_row_id", QUuid::createUuid().toByteArray());
-        auto *layout = new QVBoxLayout(this);
+        auto *layout = new QHBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 1);
         layout->setSpacing(0);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-        auto *rowLayout = new QHBoxLayout;
-        rowLayout->setSpacing(0);
+        auto *contentLayout = new QVBoxLayout;
+        contentLayout->setContentsMargins(0, 0, 0, 0);
+        contentLayout->setSpacing(0);
+        layout->addLayout(contentLayout, 1);
         auto *optionsMenu = new QMenu(this);
         optionsMenu->setObjectName(QStringLiteral("row_options_menu"));
 
@@ -89,9 +91,8 @@ public:
         auto *removeAction = optionsMenu->addAction(i18n("Remove"));
         removeAction->setObjectName(QStringLiteral("row_remove"));
 
-        createEditors(rowLayout, optionsMenu);
-        layout->addLayout(rowLayout);
-        createRangeInputs(layout);
+        createEditors(layout, contentLayout, optionsMenu);
+        createRangeInputs(contentLayout);
 
         updateTimer = new QTimer(this);
         updateTimer->setSingleShot(true);
@@ -168,7 +169,7 @@ public:
             list->removeRow(this);
         });
     }
-    void createEditors(QHBoxLayout *rowLayout, QMenu *optionsMenu)
+    void createEditors(QHBoxLayout *rowLayout, QVBoxLayout *contentLayout, QMenu *optionsMenu)
     {
         inputModes = new QStackedWidget(this);
         formulaEditor = new FormulaInput(inputModes, true);
@@ -184,20 +185,18 @@ public:
         textEditor->installEventFilter(list);
         inputModes->addWidget(textEditor);
         auto *editorLayout = new QVBoxLayout;
-        editorLayout->setContentsMargins(5, 6, 5, 7);
+        editorLayout->setContentsMargins(6, 3, 4, 3);
         editorLayout->addWidget(inputModes);
-        rowLayout->addLayout(editorLayout, 1);
+        contentLayout->addLayout(editorLayout);
         auto *controls = new QFrame(this);
         controls->setObjectName(QStringLiteral("row_drag_handle"));
-        controls->setAutoFillBackground(true);
-        controls->setBackgroundRole(QPalette::AlternateBase);
         controls->setCursor(Qt::OpenHandCursor);
         controls->setToolTip(i18n("Drag to reorder; right-click for options"));
-        controls->setFixedSize(40, 40);
+        controls->setFixedWidth(36);
         auto *controlsLayout = new QHBoxLayout(controls);
         controlsLayout->setContentsMargins(0, 0, 0, 0);
         controlsLayout->addWidget(colorButton, 0, Qt::AlignCenter);
-        rowLayout->addWidget(controls, 0, Qt::AlignTop);
+        rowLayout->addWidget(controls);
         for (auto *handle : { static_cast<QWidget *>(controls), static_cast<QWidget *>(colorButton) }) {
             handle->installEventFilter(this);
             handle->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -256,6 +255,10 @@ public:
         QColor separator = palette().color(QPalette::Text);
         separator.setAlpha(85);
         painter.fillRect(0, height() - 1, width(), 1, separator);
+        if (list->m_activeRow == this) {
+            painter.setPen(palette().color(QPalette::Highlight));
+            painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        }
         if (dropPosition != 0) {
             painter.fillRect(0, dropPosition < 0 ? 0 : height() - 3, width(), 3, palette().color(QPalette::Highlight));
         }
@@ -389,14 +392,14 @@ FormulaList::FormulaList(
     auto *toolbarLayout = new QHBoxLayout;
     auto *functionSelector = new QComboBox(this);
     functionSelector->setObjectName(QStringLiteral("shared_functions"));
-    functionSelector->addItem(i18n("Functions…"));
+    functionSelector->addItem(i18n("Functions"));
     const QStringList names = QStringLiteral(
         "sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh "
         "arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm")
                                   .split(QLatin1Char(' '));
     functionSelector->addItems(names);
     functionSelector->view()->setMinimumWidth(
-        qMax(180, functionSelector->fontMetrics().horizontalAdvance(QStringLiteral("Functions…")) + 55));
+        qMax(180, functionSelector->fontMetrics().horizontalAdvance(QStringLiteral("Functions")) + 55));
     functionSelector->setMinimumContentsLength(8);
     toolbarLayout->addWidget(functionSelector);
     connect(functionSelector, &QComboBox::activated, this, [this, functionSelector](int index) {
@@ -428,6 +431,8 @@ FormulaList::FormulaList(
         }
     }
     auto *scroll = new QScrollArea(this);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setFocusPolicy(Qt::NoFocus);
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll);
     auto *body = new QWidget(this);
@@ -751,9 +756,11 @@ void FormulaList::setActiveRow(FormulaRow *row)
 {
     if (m_activeRow && m_activeRow != row) {
         m_activeRow->formulaEditor->blurEditor();
+        m_activeRow->update();
     }
     m_activeRow = row;
     row->formulaEditor->markActive();
+    row->update();
 }
 
 void FormulaList::insertIntoActiveRow(const QString &value, bool function)
