@@ -271,7 +271,10 @@ void FunctionCartesian::calculateValues(double l_lim, double r_lim)
     bool havePrevious = false;
     bool previousValid = false;
     double previousX = l_lim;
-    for (double x = l_lim; x < r_lim - step; x += step) {
+    // Include both bounds exactly: filled arcs close along their endpoint chord.
+    // Dropping the right endpoint leaves a visible wedge between paired arcs.
+    for (int index = 0; index <= m_resolution; ++index) {
+        const double x = index == m_resolution ? r_lim : l_lim + index * step;
         QPointF point;
         bool discrete = false;
         const bool valid = sample(x, point, discrete);

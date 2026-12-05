@@ -188,6 +188,23 @@ int main(int argc, char **argv)
         return 22;
     }
     puts("PASS: square roots exclude negative arguments, retain zero and break lines across domain gaps");
+    editor.setFunction(QStringLiteral("(1-x^2)^(1/2)"));
+    std::unique_ptr<Analitza::PlaneCurve> semicircle(editor.createFunction());
+    if (!semicircle) {
+        std::fprintf(stderr, "FAIL: bounded sqrt arc could not be created\n");
+        return 23;
+    }
+    semicircle->setInterval(QStringLiteral("x"), Analitza::Expression(QStringLiteral("-1")),
+        Analitza::Expression(QStringLiteral("1")));
+    for (const auto &viewport : { QRectF(-2, 2, 4, -4), QRectF(-.5, 2, 4, -4), QRectF(-3.5, 2, 4, -4) }) {
+        semicircle->update(viewport);
+        if (semicircle->points().isEmpty() || semicircle->points().first() != QPointF(-1, 0)
+            || semicircle->points().last() != QPointF(1, 0)) {
+            std::fprintf(stderr, "FAIL: bounded sqrt arcs must retain both closing endpoints while panning\n");
+            return 23;
+        }
+    }
+    puts("PASS: bounded sqrt arcs retain exact endpoints when either side leaves the viewport");
     for (const auto &source : { QStringLiteral("x->ln(x)"), QStringLiteral("x->log(x)"), QStringLiteral("x->ln(x-1)"),
              QStringLiteral("x->ln(1-x)") }) {
         auto request = Analitza::PlotsFactory::self()->requestPlot(
