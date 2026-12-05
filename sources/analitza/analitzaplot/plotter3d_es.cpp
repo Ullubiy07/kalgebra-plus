@@ -533,6 +533,14 @@ void Plotter3DES::drawAxes()
     program.disableAttributeArray(vertexLocation);
 }
 
+void Plotter3DES::setReferencePlaneDepth(float depth)
+{
+    if (std::isfinite(depth)) {
+        m_depth = depth;
+        renderGL();
+    }
+}
+
 void Plotter3DES::drawRefPlane()
 {
     glLineWidth(1.f);
