@@ -1,13 +1,16 @@
 #include "formulalist.h"
 #include "formulainput.h"
 #include <QAction>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QEvent>
 #include <QMenu>
+#include <QPainter>
 #include <QScrollArea>
 #include <QToolButton>
 #include <QColorDialog>
 #include <QFrame>
+#include <QFontMetrics>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -30,9 +33,9 @@
 class FormulaRow : public QFrame {
 public:
     FormulaRow(FormulaList *owner):QFrame(owner),panel(owner) {
-        setFrameShape(QFrame::StyledPanel);
+        setFrameShape(QFrame::NoFrame);
         auto *layout=new QVBoxLayout(this);
-        layout->setContentsMargins(5,3,5,3);
+        layout->setContentsMargins(5,6,5,7);
         setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Maximum);
         auto *bar=new QHBoxLayout;
         auto *menu=new QMenu(this);
@@ -46,13 +49,15 @@ public:
         menu->addSeparator();
         auto *chooseColor=menu->addAction(i18n("Color…"));
         auto *erase=menu->addAction(i18n("Remove"));
-        auto *more=new QToolButton(this);more->setText(QStringLiteral("⋮"));more->setAutoRaise(true);more->setMenu(menu);more->setPopupMode(QToolButton::InstantPopup);more->setFixedWidth(23);
+        auto *more=new QToolButton(this);more->setText(QStringLiteral("⋮"));more->setAutoRaise(true);more->setFixedSize(24,24);
+        more->setToolTip(i18n("Options"));
+        connect(more,&QToolButton::clicked,this,[more,menu]{menu->exec(more->mapToGlobal(QPoint(0,more->height())));});
         stack=new QStackedWidget(this);
         formula=new FormulaInput(stack,true);stack->addWidget(formula);
         stack->setFixedHeight(formula->height());
         connect(formula,&FormulaInput::sizeChanged,this,[this]{if(stack->currentIndex()==0)stack->setFixedHeight(formula->height());});
         text=new Analitza::ExpressionEdit(stack);text->setFixedHeight(58);text->installEventFilter(panel);stack->addWidget(text);
-        bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignTop);bar->addWidget(more,0,Qt::AlignTop);layout->addLayout(bar);
+        bar->addWidget(stack,1);bar->addWidget(colorButton,0,Qt::AlignVCenter);bar->addWidget(more,0,Qt::AlignVCenter);layout->addLayout(bar);
         connect(formula,&FormulaInput::focused,this,[this]{panel->m_active=this;});
         bounds=new QWidget(this);auto *limits=new QHBoxLayout(bounds);limits->setContentsMargins(0,0,0,0);
         from=new QLineEdit(QStringLiteral("0"),bounds);to=new QLineEdit(QStringLiteral("2*pi"),bounds);
@@ -87,6 +92,12 @@ public:
         });
         connect(erase,&QAction::triggered,this,[this]{panel->remove(this);});
     }
+    void paintEvent(QPaintEvent *event) override {
+        QFrame::paintEvent(event);
+        QPainter painter(this);
+        QColor separator=palette().color(QPalette::Text);separator.setAlpha(85);
+        painter.fillRect(0,height()-1,width(),1,separator);
+    }
     bool event(QEvent *event) override {
         const bool result=QFrame::event(event);
         if(event->type()==QEvent::LayoutRequest&&layout()){
@@ -117,13 +128,16 @@ FormulaList::FormulaList(Analitza::PlotsModel *model,const QSharedPointer<Analit
     auto *tools=new QHBoxLayout;
     auto *functions=new QComboBox(this);functions->setObjectName(QStringLiteral("shared_functions"));functions->addItem(i18n("Functions…"));
     const QStringList names=QStringLiteral("sin cos tan sqrt exp ln abs sec csc cot sinh cosh tanh sech csch coth arcsin arccos arctan arccot arccosh arccsc arccsch arcsec arcsech arcsinh arctanh log floor ceiling factorial min max gcd lcm").split(QLatin1Char(' '));
-    functions->addItems(names);tools->addWidget(functions);
+    functions->addItems(names);
+    functions->view()->setMinimumWidth(qMax(180,functions->fontMetrics().horizontalAdvance(QStringLiteral("Functions…"))+55));
+    functions->setMinimumContentsLength(8);
+    tools->addWidget(functions);
     connect(functions,&QComboBox::activated,this,[this,functions](int index){if(index>0)insert(functions->itemText(index),true);functions->setCurrentIndex(0);});
     const QList<QPair<QString,QString>> buttons={{QStringLiteral("a/b"),QStringLiteral("\\frac{#?}{#?}")},{QStringLiteral("x²"),QStringLiteral("{#0}^{#?}")},{QStringLiteral("√"),QStringLiteral("\\sqrt{#0}")},{QStringLiteral("sin"),QStringLiteral("\\sin\\left(#0\\right)")},{QStringLiteral("cos"),QStringLiteral("\\cos\\left(#0\\right)")},{QStringLiteral("π"),QStringLiteral("\\pi")}};
     for(const auto &item:buttons){auto *button=new QToolButton(this);button->setText(item.first);button->setFocusPolicy(Qt::NoFocus);tools->addWidget(button);connect(button,&QToolButton::clicked,this,[this,item]{insert(item.second,false);});}
     tools->addStretch();outer->addLayout(tools);
     auto *scroll=new QScrollArea(this);scroll->setWidgetResizable(true);outer->addWidget(scroll);
-    auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(3,3,3,3);m_layout->addStretch();scroll->setWidget(body);
+    auto *body=new QWidget(this);m_layout=new QVBoxLayout(body);m_layout->setContentsMargins(0,0,0,0);m_layout->setSpacing(0);m_layout->addStretch();scroll->setWidget(body);
     connect(model,&QAbstractItemModel::rowsInserted,this,[this]{sync();});
     connect(model,&QAbstractItemModel::rowsRemoved,this,[this]{sync();});
     connect(model,&QAbstractItemModel::modelReset,this,[this]{sync();});
