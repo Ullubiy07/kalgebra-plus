@@ -1,15 +1,19 @@
 #pragma once
 #include <QList>
-#include <QPointer>
 #include <QSharedPointer>
 #include <QWidget>
+
 namespace Analitza {
 class PlotsModel;
 class Variables;
 }
-class QVBoxLayout;
-class QMimeData;
+class QJsonArray;
+class QComboBox;
+class QWebEngineView;
 class FormulaRow;
+
+// One WebEngine document owns all visual fields. The native side keeps plot
+// state and evaluates expressions; rows never own a browser page or process.
 class FormulaList : public QWidget {
     Q_OBJECT
 public:
@@ -18,24 +22,91 @@ public:
     ~FormulaList() override;
     void refresh();
 
+    void ready();
+    void edit(const QString &id, const QString &expression, const QString &error, bool hasContent);
+    void activate(const QString &id);
+    void navigate(const QString &id, int direction);
+    void removeEmpty(const QString &id);
+    void toggle(const QString &id);
+    void options(const QString &id, int x, int y);
+    void limits(const QString &id, const QString &from, const QString &to);
+    void reorder(const QString &id, const QString &targetId, bool before);
+    void useText(const QString &id);
+
 private:
-    friend class FormulaRow;
-    void appendEmptyRow();
-    void focusAdjacentRow(FormulaRow *row, int direction);
-    void setActiveRow(FormulaRow *row);
-    void insertIntoActiveRow(const QString &value, bool function);
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    FormulaRow *appendEmptyRow();
+    FormulaRow *findRow(const QString &id) const;
     void syncRowsFromModel();
     void updatePlotForRow(FormulaRow *row);
     void removeRow(FormulaRow *row);
-    void removeEmptyRow(FormulaRow *row);
-    FormulaRow *draggedRow(const QMimeData *data) const;
-    void moveRow(FormulaRow *row, FormulaRow *target, bool before);
+    void publishRows();
+    void focusRow(FormulaRow *row);
+    void insertFunction(const QString &name);
+    void updateFocus();
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void run(const QString &method, const QJsonArray &arguments);
+
     Analitza::PlotsModel *m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
-    QVBoxLayout *m_rowsLayout;
+    QWebEngineView *m_view;
+    QComboBox *m_functionSelector;
     QList<FormulaRow *> m_rows;
-    QPointer<FormulaRow> m_activeRow;
+    QString m_activeId;
+    bool m_ready = false;
     bool m_updatingModel = false;
     bool m_controlsOnLeft = false;
+};
+
+// Expose only editor messages to JavaScript, not QWidget's properties/slots.
+class FormulaListBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit FormulaListBridge(FormulaList *owner)
+        : QObject(owner)
+        , m_owner(owner)
+    {
+    }
+    Q_INVOKABLE void ready()
+    {
+        m_owner->ready();
+    }
+    Q_INVOKABLE void edit(const QString &id, const QString &source, const QString &error, bool content)
+    {
+        m_owner->edit(id, source, error, content);
+    }
+    Q_INVOKABLE void activate(const QString &id)
+    {
+        m_owner->activate(id);
+    }
+    Q_INVOKABLE void navigate(const QString &id, int direction)
+    {
+        m_owner->navigate(id, direction);
+    }
+    Q_INVOKABLE void removeEmpty(const QString &id)
+    {
+        m_owner->removeEmpty(id);
+    }
+    Q_INVOKABLE void toggle(const QString &id)
+    {
+        m_owner->toggle(id);
+    }
+    Q_INVOKABLE void options(const QString &id, int x, int y)
+    {
+        m_owner->options(id, x, y);
+    }
+    Q_INVOKABLE void limits(const QString &id, const QString &from, const QString &to)
+    {
+        m_owner->limits(id, from, to);
+    }
+    Q_INVOKABLE void reorder(const QString &id, const QString &target, bool before)
+    {
+        m_owner->reorder(id, target, before);
+    }
+    Q_INVOKABLE void useText(const QString &id)
+    {
+        m_owner->useText(id);
+    }
+
+private:
+    FormulaList *m_owner;
 };

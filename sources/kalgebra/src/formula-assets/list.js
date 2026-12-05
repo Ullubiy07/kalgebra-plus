@@ -1,0 +1,313 @@
+'use strict';
+
+// A single document and WebChannel serve every row. Each MathLive field keeps
+// its own selection/undo history, without another WebEngine page or renderer.
+const api = window.MathLive;
+api.MathfieldElement.fontsDirectory = './fonts';
+api.MathfieldElement.soundsDirectory = null;
+api.MathfieldElement.restoreFocusWhenDocumentFocused = false;
+const container = document.getElementById('rows');
+const rows = new Map();
+let bridge = null;
+let activeId = null;
+let draggedId = null;
+
+function showError(row) {
+  row.error.textContent = row.inputError || row.state.error || '';
+  row.error.hidden = !row.error.textContent;
+}
+
+function hasContent(row) {
+  return (row.state.textMode ? row.text.value : row.field.value).trim().length > 0;
+}
+
+function send(row) {
+  const filled = hasContent(row);
+  row.circle.hidden = !filled;
+  try {
+    const expression = row.state.textMode ?
+        row.text.value :
+        KAlgebraFormula.fromLatex(row.field.value, api.convertLatexToAsciiMath);
+    row.inputError = '';
+    bridge.edit(row.id, expression, '', filled);
+  } catch (error) {
+    row.inputError = String(error.message);
+    bridge.edit(row.id, '', row.inputError, filled);
+  }
+  showError(row);
+}
+
+function activate(row) {
+  activeId = row.id;
+  bridge.activate(row.id);
+}
+
+function focusRow(row) {
+  const editor = row.state.textMode ? row.text : row.field;
+  editor.focus();
+  activate(row);
+  row.element.scrollIntoView({block: 'nearest'});
+}
+
+function handleKey(row, event) {
+  // Composition keystrokes belong to the IME, not list navigation.
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+    return;
+  if (['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    send(row);
+    bridge.navigate(row.id, event.key === 'ArrowUp' ? -1 : 1);
+  } else if (event.key === 'Backspace' && !hasContent(row)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    send(row);
+    bridge.removeEmpty(row.id);
+  }
+}
+
+function makeRow(state) {
+  const element = document.createElement('section');
+  element.className = 'row';
+  element.dataset.id = state.id;
+  const content = document.createElement('div');
+  content.className = 'content';
+  const field = new api.MathfieldElement();
+  field.setAttribute('aria-label', 'Function expression');
+  field.mathVirtualKeyboardPolicy = 'manual';
+  const text = document.createElement('textarea');
+  text.setAttribute('aria-label', 'Function expression (Text)');
+  text.spellcheck = false;
+  const range = document.createElement('div');
+  range.className = 'range';
+  const fromLabel = document.createElement('label');
+  fromLabel.textContent = 'From:';
+  const from = document.createElement('input');
+  from.setAttribute('aria-label', 'From');
+  const toLabel = document.createElement('label');
+  toLabel.textContent = 'To:';
+  const to = document.createElement('input');
+  to.setAttribute('aria-label', 'To');
+  range.append(fromLabel, from, toLabel, to);
+  const error = document.createElement('div');
+  error.className = 'error';
+  error.setAttribute('role', 'status');
+  content.append(field, text, range, error);
+  const controls = document.createElement('div');
+  controls.className = 'controls';
+  controls.draggable = true;
+  controls.title = 'Drag to reorder; right-click for options';
+  const circle = document.createElement('button');
+  circle.className = 'circle';
+  circle.tabIndex = -1;
+  circle.setAttribute('aria-label', 'Show/hide graph');
+  circle.title = 'Show/hide graph; right-click for options';
+  controls.append(circle);
+  element.append(content, controls);
+  const row = {
+    id: state.id,
+    state,
+    element,
+    field,
+    text,
+    range,
+    from,
+    to,
+    controls,
+    circle,
+    error,
+    inputError: '',
+    version: -1
+  };
+  for (const editor of [field, text]) {
+    editor.addEventListener('input', () => send(row));
+    editor.addEventListener('keydown', event => handleKey(row, event), true);
+  }
+  element.addEventListener('focusin', () => activate(row));
+  for (const input of [from, to]) {
+    input.addEventListener('input', () => bridge.limits(row.id, from.value, to.value));
+  }
+  circle.addEventListener('click', () => bridge.toggle(row.id));
+  controls.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    bridge.options(row.id, Math.round(event.clientX), Math.round(event.clientY));
+  });
+  controls.addEventListener('dragstart', event => {
+    draggedId = row.id;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-kalgebra-formula-row', row.id);
+    event.dataTransfer.setDragImage(element, 0, 0);
+  });
+  controls.addEventListener('dragend', clearDrag);
+  element.addEventListener('dragover', event => {
+    if (!draggedId)
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    clearMarkers();
+    if (draggedId !== row.id) {
+      element.classList.add(beforeRow(row, event) ? 'drop-before' : 'drop-after');
+    }
+    event.dataTransfer.dropEffect = 'move';
+  });
+  element.addEventListener('dragleave', () => {
+    element.classList.remove('drop-before', 'drop-after');
+  });
+  element.addEventListener('drop', event => {
+    if (!draggedId)
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    bridge.reorder(draggedId, row.id, beforeRow(row, event));
+    clearDrag();
+  });
+  rows.set(row.id, row);
+  return row;
+}
+
+function beforeRow(row, event) {
+  const rect = row.element.getBoundingClientRect();
+  return event.clientY < rect.top + rect.height / 2;
+}
+
+function clearMarkers() {
+  for (const row of rows.values())
+    row.element.classList.remove('drop-before', 'drop-after');
+}
+
+function clearDrag() {
+  draggedId = null;
+  clearMarkers();
+}
+
+container.addEventListener('dragover', event => {
+  if (draggedId) {
+    event.preventDefault();
+    clearMarkers();
+  }
+});
+container.addEventListener('drop', event => {
+  if (!draggedId || !container.lastElementChild)
+    return;
+  event.preventDefault();
+  bridge.reorder(draggedId, container.lastElementChild.dataset.id, false);
+  clearDrag();
+});
+
+function applySource(row, source) {
+  row.text.value = source;
+  row.inputError = '';
+  try {
+    row.field.setValue(
+        KAlgebraFormula.toLatex(KAlgebraFormula.parseAscii(source)), {silenceNotifications: true});
+  } catch (error) {
+    // Imported expressions beyond the Formula subset remain editable in Text.
+    row.state.textMode = true;
+    bridge.useText(row.id);
+  }
+}
+
+function sync(states, controlsOnLeft) {
+  document.body.classList.toggle('controls-left', controlsOnLeft);
+  const ids = new Set(states.map(state => state.id));
+  for (const [id, row] of rows) {
+    if (!ids.has(id)) {
+      row.element.remove();
+      rows.delete(id);
+    }
+  }
+  // Do not rebuild fields on plot updates: that would reset selection/undo and
+  // make a new empty row jump in height. Only external source changes reload it.
+  const focused = document.activeElement;
+  let movedFocus = false;
+  states.forEach((state, index) => {
+    const row = rows.get(state.id) || makeRow(state);
+    const modeChanged = row.state.textMode !== state.textMode;
+    row.state = state;
+    if (container.children[index] !== row.element) {
+      movedFocus ||= row.element.contains(focused);
+      const next = container.children[index] || null;
+      if (row.element.isConnected && container.moveBefore) {
+        // Atomic DOM moves preserve MathLive's mounted state and undo history.
+        container.moveBefore(row.element, next);
+      } else {
+        container.insertBefore(row.element, next);
+      }
+    }
+    row.field.menuItems = [];
+    if (row.version !== state.version || modeChanged) {
+      row.version = state.version;
+      applySource(row, state.source);
+      send(row);
+    }
+    row.field.hidden = row.state.textMode;
+    row.text.hidden = !row.state.textMode;
+    row.range.hidden = !state.range;
+    if (document.activeElement !== row.from)
+      row.from.value = state.from;
+    if (document.activeElement !== row.to)
+      row.to.value = state.to;
+    row.circle.style.setProperty('--color', state.color);
+    row.circle.classList.toggle('off', !state.visible);
+    row.circle.setAttribute('aria-pressed', String(state.visible));
+    row.circle.hidden = !hasContent(row);
+    showError(row);
+  });
+  if (movedFocus && focused?.isConnected)
+    focused.focus();
+}
+
+function functionLatex(name) {
+  const special = {
+    floor: '\\lfloor#0\\rfloor',
+    ceiling: '\\lceil#0\\rceil',
+    factorial: '{#0}!',
+    sqrt: '\\sqrt{#0}',
+    log2: '\\log_{2}\\left(#0\\right)',
+    abs: '\\left|#0\\right|'
+  };
+  return special[name] ||
+      '\\operatorname{' + name + '}\\left(#0' +
+      (['min', 'max', 'gcd', 'lcm'].includes(name) ? ',#?' : '') + '\\right)';
+}
+
+window.formulaList = {
+  sync,
+  focus(id) {
+    const row = rows.get(id);
+    if (row)
+      focusRow(row);
+  },
+  setFocused(focused) {
+    document.body.classList.toggle('focused', focused);
+    if (!focused && document.activeElement instanceof api.MathfieldElement)
+      document.activeElement.blur();
+  },
+  insertFunction(id, name) {
+    const row = rows.get(id);
+    if (!row || !KAlgebraFormula.functionNames.includes(name))
+      return;
+    focusRow(row);
+    if (row.state.textMode) {
+      row.text.setRangeText(name + '()', row.text.selectionStart, row.text.selectionEnd, 'end');
+      row.text.selectionStart--;
+      row.text.selectionEnd = row.text.selectionStart;
+    } else {
+      row.field.executeCommand(['insert', functionLatex(name)]);
+    }
+    send(row);
+  }
+};
+
+document.addEventListener('contextmenu', event => {
+  // Native options exist only on the control strip, never inside MathLive.
+  if (!event.target.closest('.controls')) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+
+new QWebChannel(qt.webChannelTransport, channel => {
+  bridge = channel.objects.listBridge;
+  bridge.ready();
+});
