@@ -16,7 +16,7 @@ int main(int argc, char **argv)
         std::function<bool(const QVector3D &)> valid;
     };
     auto onHemisphere = [](double a, double b, double value) {
-        return a * a + b * b <= 1.00001 && value >= 0 && std::abs(value * value + a * a + b * b - 1) < 1e-4;
+        return a * a + b * b <= 1.00001 && value >= -1e-5 && std::abs(value * value + a * a + b * b - 1) < 1e-4;
     };
     const QList<Case> cases {
         { QStringLiteral("(x,y)->(1-x^2-y^2)^(1/2)"),
@@ -46,6 +46,7 @@ int main(int argc, char **argv)
         return std::unique_ptr<Analitza::Surface>(
             request.canDraw() ? dynamic_cast<Analitza::Surface *>(request.create(Qt::red, source)) : nullptr);
     };
+    int caseIndex = 0;
     for (const auto &item : cases) {
         auto surface = makeSurface(item.source);
         if (!surface) {
@@ -59,7 +60,12 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "FAIL: missing real surface: %s\n", qPrintable(item.source));
             return 2;
         }
+        int boundaryPoints = 0;
         for (const auto &point : surface->vertices()) {
+            const double value = caseIndex == 0 ? point.z() : caseIndex == 1 ? point.y() : point.x();
+            if (caseIndex < 3 && value < 1e-4) {
+                ++boundaryPoints;
+            }
             if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(point.z())
                 || !item.valid(point)) {
                 std::fprintf(stderr, "FAIL: fabricated or invalid surface sample for %s: %g %g %g\n",
@@ -67,6 +73,13 @@ int main(int argc, char **argv)
                 return 3;
             }
         }
+        if (caseIndex < 3 && boundaryPoints < 100) {
+            std::fprintf(stderr,
+                "FAIL: the curved domain edge must reach zero instead of leaving a jagged gap (%d boundary points)\n",
+                boundaryPoints);
+            return 7;
+        }
+        ++caseIndex;
     }
     auto empty = makeSurface(QStringLiteral("(x,y)->(-1-x^2-y^2)^(1/2)"));
     if (!empty) {

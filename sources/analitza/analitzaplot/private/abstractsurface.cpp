@@ -24,7 +24,6 @@
 
 // A denser mesh keeps smooth lighting and curved silhouettes from looking faceted.
 static const int MAXAROUND = 64;
-static const int MAXSTRIP = 32;
 static const int MAXALONG = 64;
 
 using namespace Analitza;
@@ -67,83 +66,81 @@ bool AbstractSurface::buildParametricSurface()
     normals.clear();
     indexes.clear();
 
-    QVector3D surface[MAXALONG][MAXAROUND];
-
-    for ( int i=0; i<usteps; i++ )
-        for ( int j=0; j<vsteps; j++ )
-        {
-            float u = (umin+((umax-umin)/(float)(usteps-1))*(float)(i));
-            float v = (vmin+((vmax-vmin)/(float)(vsteps-1))*(float)(j));
-
-            surface[i][j] = fromParametricArgs(u,v);
+    SurfaceSample surface[MAXALONG][MAXAROUND];
+    for (int i = 0; i < usteps; ++i) {
+        for (int j = 0; j < vsteps; ++j) {
+            const double u = umin + (umax - umin) * i / (usteps - 1);
+            const double v = vmin + (vmax - vmin) * j / (vsteps - 1);
+            surface[i][j] = sampleAt(u, v);
         }
+    }
 
-    for (int i = 0; i < usteps -1; i++ )
-        for ( int j=0; j<vsteps-1; j++ )
-            doQuad(1, 1, surface[i][j], surface[i+1][j], surface[i][j+1], surface[i+1][j+1]);
-        
+    for (int i = 0; i < usteps - 1; ++i) {
+        for (int j = 0; j < vsteps - 1; ++j) {
+            createClippedFace(surface[i][j], surface[i + 1][j], surface[i][j + 1]);
+            createClippedFace(surface[i + 1][j], surface[i + 1][j + 1], surface[i][j + 1]);
+        }
+    }
+
     return !indexes.isEmpty();
 }
 
-void AbstractSurface::doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
+AbstractSurface::SurfaceSample AbstractSurface::sampleAt(double u, double v)
 {
-    for (int i=0; i<m; i++)
-    {
-        const QVector3D A((p0.x()*(float)(m-i) + p1.x()*(float)i)/(float)m,
-                          (p0.y()*(float)(m-i) + p1.y()*(float)i)/(float)m,
-                          (p0.z()*(float)(m-i) + p1.z()*(float)i)/(float)m);
-        
-        const QVector3D B((p0.x()*(float)(m-i-1) + p1.x()*(float)(i+1))/(float)m,
-                          (p0.y()*(float)(m-i-1) + p1.y()*(float)(i+1))/(float)m,
-                          (p0.z()*(float)(m-i-1) + p1.z()*(float)(i+1))/(float)m);
-
-        const QVector3D C((p2.x()*(float)(m-i)   + p3.x()*(float)i)/(float)m,
-                          (p2.y()*(float)(m-i)   + p3.y()*(float)i)/(float)m,
-                          (p2.z()*(float)(m-i)   + p3.z()*(float)i)/(float)m);
-
-        const QVector3D D((p2.x()*(float)(m-i-1) + p3.x()*(float)(i+1))/(float)m,
-                          (p2.y()*(float)(m-i-1) + p3.y()*(float)(i+1))/(float)m,
-                          (p2.z()*(float)(m-i-1) + p3.z()*(float)(i+1))/(float)m);
-        
-        doStrip(n, A, B, C, D);
-    }
+    const auto point = fromParametricArgs(u, v);
+    const bool valid = std::isfinite(point.x()) && std::isfinite(point.y()) && std::isfinite(point.z());
+    return { u, v, point, valid };
 }
 
-void AbstractSurface::doStrip(int n, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3)
+AbstractSurface::SurfaceSample AbstractSurface::boundarySample(SurfaceSample inside, SurfaceSample outside)
 {
-    QVector3D buffer[3];
-    QVector3D theStrip[MAXSTRIP][2];
-
-    for (int i=0; i<=n; i++)
-    {
-        const QVector3D A((p0.x()*(float)(n-i) + p2.x()*(float)i)/(float)n,
-                          (p0.y()*(float)(n-i) + p2.y()*(float)i)/(float)n,
-                          (p0.z()*(float)(n-i) + p2.z()*(float)i)/(float)n);
-
-        const QVector3D B((p1.x()*(float)(n-i) + p3.x()*(float)i)/(float)n,
-                          (p1.y()*(float)(n-i) + p3.y()*(float)i)/(float)n,
-                          (p1.z()*(float)(n-i) + p3.z()*(float)i)/(float)n);
-
-        theStrip[i][0] = A;
-        theStrip[i][1] = B;
-    }
-    
-    buffer[0] = theStrip[0][0];
-    buffer[1] = theStrip[0][1];
-    for (int i=1; i<=n; i++)
-        for (int j=0; j<2; j++)
-        {
-            buffer[2] = theStrip[i][j];
-            // Adjacent strip triangles alternate their winding.
-            if (j == 0) {
-                createFace(buffer);
-            } else {
-                QVector3D face[] = { buffer[1], buffer[0], buffer[2] };
-                createFace(face);
-            }
-            buffer[0] = buffer[1];
-            buffer[1] = buffer[2];
+    // Refine only edges crossing the real domain. Keeping the last valid sample
+    // lets independently drawn halves meet without extending outside the domain.
+    for (int i = 0; i < 40; ++i) {
+        const double u = (inside.u + outside.u) / 2;
+        const double v = (inside.v + outside.v) / 2;
+        if ((u == inside.u && v == inside.v) || (u == outside.u && v == outside.v)) {
+            break;
         }
+        const auto middle = sampleAt(u, v);
+        if (middle.valid) {
+            inside = middle;
+        } else {
+            outside = middle;
+        }
+    }
+    return inside;
+}
+
+void AbstractSurface::createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c)
+{
+    if (a.valid && b.valid && c.valid) {
+        QVector3D face[] = { a.point, b.point, c.point };
+        createFace(face);
+        return;
+    }
+    if (!a.valid && !b.valid && !c.valid) {
+        return;
+    }
+
+    const SurfaceSample corners[] = { a, b, c };
+    QVector3D polygon[4];
+    int count = 0;
+    for (int i = 0; i < 3; ++i) {
+        const auto &previous = corners[(i + 2) % 3];
+        const auto &current = corners[i];
+        if (previous.valid != current.valid) {
+            polygon[count++] = current.valid ? boundarySample(current, previous).point
+                                             : boundarySample(previous, current).point;
+        }
+        if (current.valid) {
+            polygon[count++] = current.point;
+        }
+    }
+    for (int i = 1; i + 1 < count; ++i) {
+        QVector3D face[] = { polygon[0], polygon[i], polygon[i + 1] };
+        createFace(face);
+    }
 }
 
 void AbstractSurface::createFace(QVector3D *buffer)

@@ -21,6 +21,7 @@
 #define ABSTRACTSURFACE_H
 
 #include "abstractfunctiongraph.h"
+#include <QVector3D>
 
 #define CONSTRUCTORS(name) \
 name (const Analitza::Expression &functionExpression, const QSharedPointer<Analitza::Variables>& variables) : AbstractSurface(functionExpression, variables) { }
@@ -47,9 +48,17 @@ protected:
 private:
     AbstractSurface();
     AbstractSurface(const AbstractSurface& other);
+
+    struct SurfaceSample {
+        double u;
+        double v;
+        QVector3D point;
+        bool valid;
+    };
+    SurfaceSample sampleAt(double u, double v);
+    SurfaceSample boundarySample(SurfaceSample inside, SurfaceSample outside);
+    void createClippedFace(const SurfaceSample &a, const SurfaceSample &b, const SurfaceSample &c);
     
-    void doQuad(int n, int m, const QVector3D &p0,  const QVector3D &p1,  const QVector3D &p2,  const QVector3D &p3);
-    void doStrip(int n, const QVector3D &p0,  const QVector3D &p1, const QVector3D &p2, const QVector3D &p3);
     void createFace( QVector3D *buffer );
 };
 

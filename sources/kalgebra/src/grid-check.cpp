@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -1154,5 +1155,29 @@ int main(int argc, char **argv)
         settle();
         window.grab().save(qEnvironmentVariable("KALGEBRA_CHECK_SLIDERS_SCREENSHOT"));
     }
+    auto *graphTabs = window.findChild<QTabWidget *>(QStringLiteral("graph_tabs"));
+    graphTabs->setCurrentIndex(3);
+    settle();
+    auto *dictionaryDock = window.findChild<QDockWidget *>(QStringLiteral("dictionary_operations"));
+    auto *operations = window.findChild<QListView *>(QStringLiteral("dictionary_operations_list"));
+    auto *dictionaryFilter = window.findChild<QLineEdit *>(QStringLiteral("dictionary_filter"));
+    if (!dictionaryDock || !operations || !dictionaryFilter || dictionaryDock->width() > 340
+        || qAbs(operations->width() - dictionaryFilter->width()) > 1) {
+        return fail("Dictionary must open compactly with the list filling its dock width");
+    }
+    window.resizeDocks({ dictionaryDock }, { 450 }, Qt::Horizontal);
+    settle();
+    const int manualWidth = dictionaryDock->width();
+    if (qAbs(operations->width() - dictionaryFilter->width()) > 1) {
+        return fail("resizing Dictionary must not leave a blank strip beside its list");
+    }
+    graphTabs->setCurrentIndex(1);
+    settle();
+    graphTabs->setCurrentIndex(3);
+    settle();
+    if (qAbs(dictionaryDock->width() - manualWidth) > 2) {
+        return fail("returning to Dictionary must preserve its manually resized width");
+    }
+    puts("PASS: Dictionary opens compactly, fills its panel and preserves manual resizing");
     return 0;
 }

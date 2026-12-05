@@ -20,6 +20,7 @@
 #include "askname.h"
 #include "consolehtml.h"
 #include "dictionary.h"
+#include <QTimer>
 #include "functionedit.h"
 #include "formulalist.h"
 #include "graphtabstyle.h"
@@ -391,6 +392,7 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     // Dictionary tab
     d_dock = new QDockWidget(i18n("Operations"), this);
+    d_dock->setObjectName(QStringLiteral("dictionary_operations"));
     d_dock->setFeatures(QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetMovable);
     addDockWidget(Qt::RightDockWidgetArea, d_dock);
     Dictionary *dic = new Dictionary(m_tabs);
@@ -399,12 +401,14 @@ KAlgebra::KAlgebra(QWidget *parent)
     QWidget *w = new QWidget;
     QLayout *leftLayo = new QVBoxLayout(w);
     d_filter = new QLineEdit(w);
+    d_filter->setObjectName(QStringLiteral("dictionary_filter"));
     d_filter->setSizePolicy(QSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed));
     connect(d_filter, &QLineEdit::textChanged, dic, &Dictionary::setFilter);
     connect(d_filter, &QLineEdit::textChanged, this, &KAlgebra::dictionaryFilterChanged);
     d_list = new QListView(w);
+    d_list->setObjectName(QStringLiteral("dictionary_operations_list"));
     d_list->setModel(dic->model());
-    d_list->setSizePolicy(QSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding));
+    d_list->setSizePolicy(QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
     leftLayo->addWidget(new QLabel(i18n("Look for:"), d_dock));
     leftLayo->addWidget(d_filter);
     leftLayo->addWidget(d_list);
@@ -722,6 +726,18 @@ void KAlgebra::tabChanged(int n)
         d_filter->setFocus();
         d_dock->show();
         d_dock->raise();
+        if (!m_dictionaryDockSized) {
+            QTimer::singleShot(0, this, [this] {
+                if (!d_dock->isVisible() || d_dock->isFloating()) {
+                    return;
+                }
+                const auto margins = d_dock->widget()->layout()->contentsMargins();
+                const int width = d_list->sizeHint().width() + margins.left() + margins.right();
+                resizeDocks({ d_dock }, { width }, Qt::Horizontal);
+                m_dictionaryDockSized = true;
+            });
+        }
+        break;
     default:
         break;
     }

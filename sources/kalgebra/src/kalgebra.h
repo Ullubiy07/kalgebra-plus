@@ -96,6 +96,7 @@ private:
     Analitza::PlotsModel *t_model3d;
 
     // Dictionary
+    bool m_dictionaryDockSized = false;
     QDockWidget *d_dock;
     QListView *d_list;
     QLineEdit *d_filter;
