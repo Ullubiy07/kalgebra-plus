@@ -1,13 +1,20 @@
 #include "kalgebra.h"
 #include "functionedit.h"
+#include "formulalist.h"
+#include "formulainput.h"
 #include <QApplication>
 #include <QAction>
 #include <QImage>
 #include <QTabWidget>
 #include <QPushButton>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QCheckBox>
+#include <QLineEdit>
 #include <memory>
 #include <analitzagui/expressionedit.h>
 #include <analitzaplot/planecurve.h>
+#include <analitzaplot/plotsmodel.h>
 #include <analitza/variables.h>
 #include <cstdio>
 #include <analitzagui/plotsview2d.h>
@@ -69,5 +76,31 @@ int main(int argc, char **argv) {
     to->setText(QStringLiteral("invalid("));
     if(apply->isEnabled())return 15;
     puts("PASS: From/To restrict actual curve samples; reversed and invalid bounds disable OK");
+    auto *list=window.findChild<FormulaList *>(QStringLiteral("formula_list"));
+    auto *model=window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
+    if(!list||!model)return 16;
+    auto wait=[&](auto condition){QElapsedTimer time;time.start();while(!condition()&&time.elapsed()<10000){app.processEvents();QThread::msleep(10);}return condition();};
+    auto inputs=list->findChildren<FormulaInput *>();
+    if(inputs.size()!=1)return 17;
+    inputs.first()->inputChanged(QStringLiteral("x"),QString());
+    if(!wait([&]{return model->rowCount()==1&&list->findChildren<FormulaInput *>().size()==2;}))return 18;
+    inputs.first()->inputChanged(QStringLiteral("x^2"),QString());
+    if(!wait([&]{return model->index(0,1).data().toString().contains(QLatin1Char('^'));}))return 19;
+    const auto previous=model->index(0,1).data().toString();
+    inputs.first()->inputChanged(QString(),QStringLiteral("Incomplete formula"));
+    app.processEvents();
+    if(model->index(0,1).data().toString()!=previous)return 20;
+    inputs.first()->inputChanged(QString(),QString());
+    if(!wait([&]{return model->rowCount()==0&&list->findChildren<FormulaInput *>().size()==1;}))return 21;
+    puts("PASS: inline formulas update the model, append one empty row, retain the last valid graph on errors and remove cleared graphs");
+    editor.setName(QStringLiteral("external"));
+    from->setText(QStringLiteral("0"));to->setText(QStringLiteral("2"));
+    model->addPlot(editor.createFunction());
+    auto *imported=list->findChild<QWidget *>(QStringLiteral("formula_row_external"));
+    if(!imported)return 22;
+    auto *range=imported->findChild<QCheckBox *>(QStringLiteral("row_range"));
+    auto *upper=imported->findChild<QLineEdit *>(QStringLiteral("row_to"));
+    if(!range||!range->isChecked()||!upper||upper->text()!=QStringLiteral("2"))return 23;
+    puts("PASS: externally added functions retain their range in inline rows");
     return 0;
 }

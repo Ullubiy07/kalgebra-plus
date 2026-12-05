@@ -9,6 +9,8 @@ target_sources(kalgebra PRIVATE
     dictionary.h
     formulainput.cpp
     formulainput.h
+    formulalist.cpp
+    formulalist.h
     functionedit.cpp
     functionedit.h
     kalgebra.cpp

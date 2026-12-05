@@ -21,6 +21,7 @@
 #include "consolehtml.h"
 #include "dictionary.h"
 #include "functionedit.h"
+#include "formulalist.h"
 #include "varedit.h"
 #include "variablesdelegate.h"
 #include "viewportwidget.h"
@@ -227,6 +228,7 @@ KAlgebra::KAlgebra(QWidget *parent)
 
     //////2D Graph
     b_funcsModel = new Analitza::PlotsModel(this);
+    b_funcsModel->setObjectName(QStringLiteral("main_functions"));
 
     m_graph2d = new Analitza::PlotsView2D(m_tabs);
     m_graph2d->setObjectName(QStringLiteral("main_plot2d"));
@@ -245,7 +247,8 @@ KAlgebra::KAlgebra(QWidget *parent)
     b_funcs->setSelectionMode(QAbstractItemView::SingleSelection);
     m_graph2d->setSelectionModel(b_funcs->selectionModel());
 
-    b_tools->addTab(b_funcs, i18n("List"));
+    b_funcs->hide();
+    b_tools->addTab(new FormulaList(b_funcsModel,c_varsModel->variables(),b_tools), i18n("List"));
 
     b_funced = new FunctionEdit(b_tools);
     b_funced->setVariables(c_varsModel->variables());
