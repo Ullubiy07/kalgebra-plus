@@ -4,6 +4,15 @@
 
 KAlgebra 26.08.3 с улучшениями интерфейса и визуальным вводом формул.
 
+![2D-функции с параметрами и диапазонами](docs/screenshots/functions-2d.png)
+
+![Пародийный рисунок Tux из 2D-формул](docs/screenshots/tux-2d.png)
+
+![Сидящий Tux из 3D-поверхностей](docs/screenshots/tux-3d.png)
+
+Файлы примеров: [функции и параметры](examples/functions-2d.kalgebra), [пародийный 2D-Tux](examples/tux-2d.kalgebra), [3D-Tux](examples/tux-3d.kalgebra).
+Маскот Tux: Ларри Юинг, создан в GIMP. Обозначения Microsoft и Windows принадлежат Microsoft.
+
 ## Что изменилось
 
 - Визуальный ввод формул в 2D и 3D с сохранением режима Text.

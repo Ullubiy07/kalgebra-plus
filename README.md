@@ -4,6 +4,15 @@ English | [Русский](README.ru.md)
 
 KAlgebra 26.08.3 with an updated interface and visual formula input.
 
+![2D functions with parameter sliders and ranges](docs/screenshots/functions-2d.png)
+
+![A parody Tux drawing built from 2D formulas](docs/screenshots/tux-2d.png)
+
+![A seated Tux built from 3D surfaces](docs/screenshots/tux-3d.png)
+
+Example files: [functions and parameters](examples/functions-2d.kalgebra), [2D Tux parody](examples/tux-2d.kalgebra), [3D Tux](examples/tux-3d.kalgebra).
+Tux mascot: Larry Ewing, created with GIMP. Microsoft and Windows marks belong to Microsoft.
+
 ## Changes
 
 - Visual formula input for 2D and 3D, alongside the original Text mode.
