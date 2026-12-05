@@ -72,13 +72,24 @@
         {
           "type": "file",
           "path": "kalgebra-plus.svg"
+        },
+        {
+          "type": "dir",
+          "path": "licenses",
+          "dest": "project-licenses"
+        },
+        {
+          "type": "file",
+          "path": "THIRD_PARTY.md"
         }
       ],
       "post-install": [
         "QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.5 QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess /run/build/kalgebra/bin/kalgebra-formula-check",
         "QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.5 QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess KALGEBRA_START_2D=1 KALGEBRA_HIDE_GUIDES=1 /run/build/kalgebra/bin/kalgebra-grid-check",
         "install -Dm755 /run/build/kalgebra/kalgebra-local /app/bin/kalgebra-local",
-        "python3 /run/build/kalgebra/branding.py /app"
+        "python3 /run/build/kalgebra/branding.py /app",
+        "install -Dm644 project-licenses/WhiteSur-COPYING /app/share/licenses/org.kde.kalgebra.Local/icon/COPYING",
+        "install -Dm644 THIRD_PARTY.md /app/share/licenses/org.kde.kalgebra.Local/THIRD_PARTY.md"
       ]
     },
     {
