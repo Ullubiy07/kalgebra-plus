@@ -139,6 +139,15 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "FAIL: %s\n", message);
         return 1;
     };
+    const QRectF initialViewport = view.definedViewport();
+    if (initialViewport != QRectF(-3.75, 3.75, 7.5, -7.5)) {
+        return fail("the initial view must use the closer 7.5-unit span");
+    }
+    view.setViewport(QRectF(-10, 10, 20, -20));
+    view.resetViewport();
+    if (view.definedViewport() != initialViewport) {
+        return fail("Reset View must restore the closer initial zoom");
+    }
     auto setSpan = [&](double span, double x = 0, double y = 0) {
         const double vertical = span * view.QWidget::height() / view.QWidget::width();
         view.setViewport(QRectF(x - span / 2, y + vertical / 2, span, -vertical));

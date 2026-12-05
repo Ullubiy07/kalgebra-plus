@@ -7,6 +7,9 @@
 @@ -49 +51 @@
 -    this->setCursor(Qt::CrossCursor);
 +    this->setCursor(Qt::OpenHandCursor);
+@@ -56 +58 @@
+-    defViewport = QRectF(QPointF(-10.0, 10.0), QSizeF(20.0, -20.0));
++    defViewport = QRectF(QPointF(-3.75, 3.75), QSizeF(7.5, -7.5));
 @@ -64,0 +67 @@
 +    setShowMinorGrid(true);
 @@ -67,0 +71,11 @@
