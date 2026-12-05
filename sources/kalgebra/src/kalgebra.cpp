@@ -378,6 +378,8 @@ KAlgebra::KAlgebra(QWidget *parent)
     /////3DGraph
     QWidget *tridim = new QWidget(m_tabs);
     QVBoxLayout *t_layo = new QVBoxLayout(tridim);
+    t_layo->setContentsMargins(0, 0, 0, 0);
+    t_layo->setSpacing(0);
     t_exp = new Analitza::ExpressionEdit(tridim);
     t_exp->setExamples(Analitza::PlotsFactory::self()->examples(Analitza::Dim3D));
     t_exp->setAns(QStringLiteral("x"));
