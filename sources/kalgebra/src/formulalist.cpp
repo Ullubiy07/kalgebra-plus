@@ -137,7 +137,7 @@ FormulaList::FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Anali
     m_parameterRefresh = new QTimer(this);
     m_parameterRefresh->setSingleShot(true);
     m_parameterRefresh->setTimerType(Qt::PreciseTimer);
-    m_parameterRefresh->setInterval(m_dimension == Dimension::TwoD ? 16 : 30);
+    m_parameterRefresh->setInterval(16);
     connect(m_parameterRefresh, &QTimer::timeout, this, &FormulaList::refreshParameters);
     connect(m_parameters.data(), &PlotParameters::changed, this, &FormulaList::syncParameters);
     connect(m_parameters.data(), &PlotParameters::valuesChanged, this, [this](const QStringList &names) {
