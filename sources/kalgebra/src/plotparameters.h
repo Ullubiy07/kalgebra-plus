@@ -11,7 +11,7 @@ struct PlotParameter {
     double value = 1;
     double minimum = -10;
     double maximum = 10;
-    double step = 0; // Zero means a continuous slider.
+    double step = 1; // Zero explicitly selects a continuous slider.
 };
 
 // Both graph editors share definitions, bounds and values through this object.

@@ -1023,8 +1023,10 @@ int main(int argc, char **argv)
     const QString bRow = parameterId(QStringLiteral("b"));
     if (aRow.isEmpty() || bRow.isEmpty() || !js(ref(aRow) + QStringLiteral(".circle.hidden")).toBool()
         || js(ref(aRow) + QStringLiteral(".state.parameter.minimum")).toDouble() != -10
-        || js(ref(aRow) + QStringLiteral(".state.parameter.maximum")).toDouble() != 10) {
-        return fail("sliders must start at 1 in [-10,10] without a graph-color circle");
+        || js(ref(aRow) + QStringLiteral(".state.parameter.maximum")).toDouble() != 10
+        || js(ref(aRow) + QStringLiteral(".state.parameter.step")).toDouble() != 1
+        || js(ref(aRow) + QStringLiteral(".slider.step")).toString() != QStringLiteral("1")) {
+        return fail("sliders must start at 1 in [-10,10] with unit steps and without a graph-color circle");
     }
     auto lineMatches = [&](double a, double b) {
         auto *curve = curveAt(0);
@@ -1050,7 +1052,7 @@ int main(int argc, char **argv)
                           "r.slider.dispatchEvent(new Event('input',{bubbles:true}));})()")
                 .arg(ref(id), QString::number(value, 'g', 15)));
     };
-    slide(aRow, 2);
+    slide(aRow, 1.7);
     if (!wait([&] {
             return lineMatches(2, 1);
         })) {
@@ -1058,7 +1060,7 @@ int main(int argc, char **argv)
             qPrintable(js(ref(aRow) + QStringLiteral(".slider.value")).toString()),
             qPrintable(curveAt(0)->expression().toString()),
             qPrintable(js(QStringLiteral("JSON.stringify(%1.state.parameter)").arg(ref(aRow))).toString()));
-        return fail("moving a slider must recalculate the native curve");
+        return fail("the default slider must snap fractional input to an integer and recalculate the native curve");
     }
     js(ref(aRow) + QStringLiteral(".minButton.click()"));
     if (js(ref(aRow) + QStringLiteral(".parameterSettings.hidden")).toBool()) {
