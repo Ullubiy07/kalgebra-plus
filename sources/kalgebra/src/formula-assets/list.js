@@ -51,6 +51,8 @@ function focusRow(row) {
 }
 
 function handleKey(row, event) {
+  if (!row.state.textMode && handleFormulaBoundaryKey(row.field, event))
+    return;
   // Composition keystrokes belong to the IME, not list navigation.
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
     return;

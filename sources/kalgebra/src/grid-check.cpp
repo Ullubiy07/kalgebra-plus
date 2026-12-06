@@ -320,10 +320,12 @@ int main(int argc, char **argv)
                           "{silenceNotifications:true});send(row);})()")
                 .arg(ref(id), quote(source)));
     };
-    auto key = [&](const QString &id, const QString &name) {
-        js(QStringLiteral("(() => {const row=%1; (row.state.textMode?row.text:row.field).dispatchEvent("
-                          "new KeyboardEvent('keydown',{key:%2,bubbles:true,cancelable:true}));})()")
-                .arg(ref(id), quote(name)));
+    auto key = [&](const QString &id, const QString &name, bool shift = false, bool control = false) {
+        js(QStringLiteral(
+            "(() => {const row=%1; (row.state.textMode?row.text:row.field).dispatchEvent("
+            "new KeyboardEvent('keydown',{key:%2,shiftKey:%3,ctrlKey:%4,bubbles:true,cancelable:true}));})()")
+                .arg(ref(id), quote(name), shift ? QStringLiteral("true") : QStringLiteral("false"),
+                    control ? QStringLiteral("true") : QStringLiteral("false")));
     };
     auto curveAt = [&](int index) {
         return dynamic_cast<Analitza::PlaneCurve *>(
@@ -356,6 +358,36 @@ int main(int argc, char **argv)
     browser->setFocus();
     list->activate(first);
     js(QStringLiteral("formulaList.focus(%1)").arg(quote(first)));
+    js(QStringLiteral("(() => {const f=%1.field;f.setValue('\\\\frac{x+1}{x^{2}+2}',"
+                      "{silenceNotifications:true});f.position=3;})()")
+            .arg(ref(first)));
+    const auto navigationValue = js(ref(first) + QStringLiteral(".field.value"));
+    const int lastOffset = js(ref(first) + QStringLiteral(".field.lastOffset")).toInt();
+    key(first, QStringLiteral("Home"));
+    if (js(ref(first) + QStringLiteral(".field.position")).toInt() != 0) {
+        return fail("Home must leave a nested fraction and reach the start of the entire formula");
+    }
+    key(first, QStringLiteral("End"));
+    if (js(ref(first) + QStringLiteral(".field.position")).toInt() != lastOffset) {
+        return fail("End must reach the end of the entire formula");
+    }
+    key(first, QStringLiteral("Home"), true);
+    auto wholeFormulaSelected = [&] {
+        return js(QStringLiteral("(() => {const f=%1.field,r=f.selection.ranges[0];"
+                                 "return r[0]===0&&r[1]===f.lastOffset;})()")
+                      .arg(ref(first)))
+            .toBool();
+    };
+    if (!wholeFormulaSelected()) {
+        return fail("Shift+Home must extend the selection to the start");
+    }
+    key(first, QStringLiteral("Home"));
+    key(first, QStringLiteral("End"), true, true);
+    if (!wholeFormulaSelected() || js(ref(first) + QStringLiteral(".field.value")) != navigationValue || count() != 1) {
+        return fail("Ctrl+Shift+End must extend to the end without editing or adding rows");
+    }
+    put(first, QStringLiteral("x^2"));
+    puts("PASS: Home/End and shifted selections navigate complete nested formulas without physical key codes");
     key(first, QStringLiteral("Enter"));
     if (!wait([&] {
             return count() == 2;
@@ -543,6 +575,38 @@ int main(int argc, char **argv)
     }
     rowOption(first, 1); // Clear range for constant checks.
     rowOption(first, 0); // Text
+    browser->setFocus();
+    js(QStringLiteral("(() => {const t=%1.text;t.focus();t.setSelectionRange(1,1);})()").arg(ref(first)));
+    auto nativeKey = [&](int keyCode, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QWidget *target = browser->focusProxy();
+        if (!target) {
+            target = browser;
+        }
+        QKeyEvent press(QEvent::KeyPress, keyCode, modifiers);
+        QKeyEvent release(QEvent::KeyRelease, keyCode, modifiers);
+        QApplication::sendEvent(target, &press);
+        QApplication::sendEvent(target, &release);
+    };
+    nativeKey(Qt::Key_Home);
+    if (!wait([&] {
+            return js(ref(first) + QStringLiteral(".text.selectionStart")).toInt() == 0;
+        })) {
+        return fail("Home must retain native Text-mode cursor navigation");
+    }
+    nativeKey(Qt::Key_End);
+    if (!wait([&] {
+            return js(QStringLiteral("%1.text.selectionStart===%1.text.value.length").arg(ref(first))).toBool();
+        })) {
+        return fail("End must retain native Text-mode cursor navigation");
+    }
+    nativeKey(Qt::Key_Home, Qt::ShiftModifier);
+    if (!wait([&] {
+            return js(QStringLiteral("%1.text.selectionStart===0&&%1.text.selectionEnd===%1.text.value.length")
+                          .arg(ref(first)))
+                .toBool();
+        })) {
+        return fail("Shift+Home must retain native Text-mode selection");
+    }
     put(first, QStringLiteral("y=1"));
     if (!wait([&] {
             return curveAt(0)->expression().toString().contains(QStringLiteral("1"));

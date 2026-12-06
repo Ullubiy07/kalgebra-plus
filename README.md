@@ -48,6 +48,7 @@ Sums, derivatives, vectors and matrices are not supported in Formula mode. Text 
 For a parametric curve, try `t->vector {cos(t),sin(t)}` in Text mode with Range `0` to `2*pi`.
 
 Open/Save buttons sit next to the fullscreen button. Shortcuts: **Ctrl+O**, **Ctrl+S**, **Ctrl+Shift+S**.
+**Home/End** move to the beginning/end of a formula; **Shift** extends the selection.
 Parameters remain shared between 2D and 3D.
 
 ## Installation

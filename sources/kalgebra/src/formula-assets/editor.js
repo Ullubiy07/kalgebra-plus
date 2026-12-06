@@ -4,6 +4,7 @@ api.MathfieldElement.fontsDirectory = './fonts';
 api.MathfieldElement.soundsDirectory = null;
 api.MathfieldElement.restoreFocusWhenDocumentFocused = false;
 const field = document.getElementById('formula');
+field.addEventListener('keydown', event => handleFormulaBoundaryKey(field, event), true);
 // Formula rows use the native circle menu; MathLive's matrix menu is not part
 // of the supported input. Capture the event before it reaches the math field.
 document.addEventListener('contextmenu', event => {
