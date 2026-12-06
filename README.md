@@ -22,7 +22,7 @@ Tux mascot: Larry Ewing, created with GIMP. Microsoft and Windows marks belong t
 - Parameter sliders with adjustable bounds and steps, shared between 2D and 3D.
 - Smooth lighting and highlights on 3D surfaces.
 - Select a 2D curve, trace coordinates and see intersections, with refined crossings and tangencies for scalar functions.
-- Mouse and touchpad navigation, pinch zoom and an adaptive grid with axis labels.
+- Mouse and touchpad navigation, cached implicit curves, pinch zoom and an adaptive grid with axis labels.
 - Sharp rendering at fractional display scales; fixes for function domains, invalid input and crashes.
 - Start in 2D; a compact Dictionary information overlay and sorted functions.
 - One web editor per formula list; a Flatpak with its own Analitza and local editor assets.
