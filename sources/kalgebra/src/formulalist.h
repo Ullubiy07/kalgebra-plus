@@ -1,6 +1,7 @@
 #pragma once
 #include <QList>
 #include <QPointer>
+#include <QSet>
 #include <QSharedPointer>
 #include <QWidget>
 #include <functional>
@@ -54,6 +55,8 @@ private:
     void removeRow(FormulaRow *row);
     void publishRows();
     void syncParameters();
+    void refreshParameters();
+    bool dependsOnParameters(const FormulaRow *row, const QSet<QString> &names) const;
     QStringList missingParameters(const FormulaRow *row) const;
     void focusRow(FormulaRow *row);
     void insertFunction(const QString &name);
@@ -64,6 +67,7 @@ private:
     const Dimension m_dimension;
     QSharedPointer<PlotParameters> m_parameters;
     QTimer *m_parameterRefresh;
+    QSet<QString> m_pendingParameters;
     QPointer<Analitza::PlotsModel> m_plotModel;
     QSharedPointer<Analitza::Variables> m_variables;
     QWebEngineView *m_view;

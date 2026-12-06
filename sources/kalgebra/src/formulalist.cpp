@@ -27,6 +27,7 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <analitza/analyzer.h>
+#include <analitza/analitzautils.h>
 #include <analitza/expression.h>
 #include <analitza/value.h>
 #include <analitza/variables.h>
@@ -135,10 +136,14 @@ FormulaList::FormulaList(Analitza::PlotsModel *model, const QSharedPointer<Anali
     qApp->installEventFilter(this);
     m_parameterRefresh = new QTimer(this);
     m_parameterRefresh->setSingleShot(true);
-    m_parameterRefresh->setInterval(30);
-    connect(m_parameterRefresh, &QTimer::timeout, this, &FormulaList::refresh);
-    connect(m_parameters.data(), &PlotParameters::changed, this, [this] {
-        syncParameters();
+    m_parameterRefresh->setTimerType(Qt::PreciseTimer);
+    m_parameterRefresh->setInterval(m_dimension == Dimension::TwoD ? 16 : 30);
+    connect(m_parameterRefresh, &QTimer::timeout, this, &FormulaList::refreshParameters);
+    connect(m_parameters.data(), &PlotParameters::changed, this, &FormulaList::syncParameters);
+    connect(m_parameters.data(), &PlotParameters::valuesChanged, this, [this](const QStringList &names) {
+        for (const auto &name : names) {
+            m_pendingParameters.insert(name);
+        }
         if (!m_parameterRefresh->isActive()) {
             m_parameterRefresh->start();
         }
@@ -439,6 +444,7 @@ void FormulaList::captureState(std::function<void(QJsonArray)> callback) const
 void FormulaList::restoreState(const QJsonArray &state)
 {
     m_parameterRefresh->stop();
+    m_pendingParameters.clear();
     {
         QScopedValueRollback<bool> guard(m_updatingModel, true);
         qDeleteAll(m_rows);
@@ -499,6 +505,8 @@ void FormulaList::restoreState(const QJsonArray &state)
             row->plotError = savedError;
         }
     }
+    m_parameterRefresh->stop();
+    m_pendingParameters.clear();
     publishRows();
 }
 
@@ -743,8 +751,58 @@ bool FormulaList::eventFilter(QObject *watched, QEvent *event)
 
 void FormulaList::refresh()
 {
+    m_parameterRefresh->stop();
+    m_pendingParameters.clear();
     for (auto *row : m_rows) {
         if (!row->expressionText.isEmpty() && row->parameterName.isEmpty()) {
+            updatePlotForRow(row);
+        }
+    }
+    publishRows();
+}
+
+bool FormulaList::dependsOnParameters(const FormulaRow *row, const QSet<QString> &names) const
+{
+    QStringList pending;
+    auto addDependencies = [&](const QString &source) {
+        const Analitza::Expression expression(source);
+        if (expression.isCorrect() && expression.tree()) {
+            pending.append(AnalitzaUtils::dependencies(expression.tree(), {}));
+        }
+    };
+    addDependencies(row->expressionText);
+    if (row->rangeEnabled) {
+        addDependencies(row->from);
+        addDependencies(row->to);
+    }
+    QSet<QString> visited;
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeLast();
+        if (names.contains(name)) {
+            return true;
+        }
+        if (visited.contains(name)) {
+            continue;
+        }
+        visited.insert(name);
+        // Text mode can call a shared function that depends on a slider.
+        // Traverse its free variables, respecting local lambda arguments.
+        if (const auto *value = m_variables->value(name, nullptr)) {
+            pending.append(AnalitzaUtils::dependencies(value, {}));
+        }
+    }
+    return false;
+}
+
+void FormulaList::refreshParameters()
+{
+    QSet<QString> changed;
+    changed.swap(m_pendingParameters);
+    if (changed.isEmpty()) {
+        return;
+    }
+    for (auto *row : m_rows) {
+        if (row->parameterName.isEmpty() && !row->expressionText.isEmpty() && dependsOnParameters(row, changed)) {
             updatePlotForRow(row);
         }
     }

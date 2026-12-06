@@ -2,6 +2,7 @@
 #include <QMap>
 #include <QObject>
 #include <QSharedPointer>
+#include <QStringList>
 
 namespace Analitza {
 class Variables;
@@ -27,6 +28,7 @@ public:
     void remove(const QString &name);
 Q_SIGNALS:
     void changed();
+    void valuesChanged(const QStringList &names);
 
 private:
     QSharedPointer<Analitza::Variables> m_variables;

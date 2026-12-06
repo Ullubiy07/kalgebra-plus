@@ -57,7 +57,9 @@ bool PlotParameters::define(const QString &name, double value, const QString &pr
     }
     m_values.insert(name, parameter);
     m_variables->modify(name, value);
+    const QStringList changedNames = renamed ? QStringList { previousName, name } : QStringList { name };
     Q_EMIT changed();
+    Q_EMIT valuesChanged(changedNames);
     return true;
 }
 
@@ -71,7 +73,9 @@ bool PlotParameters::setValue(const QString &name, double value)
     if (it->value != value) {
         it->value = value;
         m_variables->modify(name, value);
+        const QStringList changedNames { name };
         Q_EMIT changed();
+        Q_EMIT valuesChanged(changedNames);
     }
     return true;
 }
@@ -83,21 +87,29 @@ bool PlotParameters::setRange(const QString &name, double minimum, double maximu
         || minimum >= maximum || !std::isfinite(maximum - minimum) || step < 0 || step > maximum - minimum) {
         return false;
     }
+    const double previousValue = it->value;
     it->minimum = minimum;
     it->maximum = maximum;
     it->step = step;
     it->value = sliderValue(it.value(), it->value);
     m_variables->modify(name, it->value);
+    const bool valueChanged = it->value != previousValue;
+    const QStringList changedNames { name };
     Q_EMIT changed();
+    if (valueChanged) {
+        Q_EMIT valuesChanged(changedNames);
+    }
     return true;
 }
 
 void PlotParameters::remove(const QString &name)
 {
+    const QStringList changedNames { name };
     if (m_values.remove(name)) {
         // Plot backends own copies of Variables, so their last valid curves
         // remain safe until the editors rebuild them or report an undefined name.
         delete m_variables->take(name);
         Q_EMIT changed();
+        Q_EMIT valuesChanged(changedNames);
     }
 }
