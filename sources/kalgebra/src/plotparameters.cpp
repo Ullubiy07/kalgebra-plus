@@ -4,11 +4,12 @@
 #include <cmath>
 
 namespace {
-double sliderValue(const PlotParameter &parameter, double value)
+double sliderValue(const PlotParameter &parameter, double value, int dimension)
 {
     value = qBound(parameter.minimum, value, parameter.maximum);
-    if (parameter.step > 0) {
-        value = parameter.minimum + std::round((value - parameter.minimum) / parameter.step) * parameter.step;
+    const double step = parameter.stepForDimension(dimension);
+    if (step > 0) {
+        value = parameter.minimum + std::round((value - parameter.minimum) / step) * step;
     }
     return qBound(parameter.minimum, value, parameter.maximum);
 }
@@ -63,13 +64,13 @@ bool PlotParameters::define(const QString &name, double value, const QString &pr
     return true;
 }
 
-bool PlotParameters::setValue(const QString &name, double value)
+bool PlotParameters::setValue(const QString &name, double value, int dimension)
 {
     auto it = m_values.find(name);
-    if (it == m_values.end() || !std::isfinite(value)) {
+    if (it == m_values.end() || !std::isfinite(value) || (dimension != 2 && dimension != 3)) {
         return false;
     }
-    value = sliderValue(it.value(), value);
+    value = sliderValue(it.value(), value, dimension);
     if (it->value != value) {
         it->value = value;
         m_variables->modify(name, value);
@@ -80,18 +81,25 @@ bool PlotParameters::setValue(const QString &name, double value)
     return true;
 }
 
-bool PlotParameters::setRange(const QString &name, double minimum, double maximum, double step)
+bool PlotParameters::setRange(const QString &name, double minimum, double maximum, double step, int dimension)
 {
     auto it = m_values.find(name);
     if (it == m_values.end() || !std::isfinite(minimum) || !std::isfinite(maximum) || !std::isfinite(step)
-        || minimum >= maximum || !std::isfinite(maximum - minimum) || step < 0 || step > maximum - minimum) {
+        || minimum >= maximum || !std::isfinite(maximum - minimum) || step < 0 || step > maximum - minimum
+        || (dimension != 2 && dimension != 3)) {
         return false;
     }
     const double previousValue = it->value;
     it->minimum = minimum;
     it->maximum = maximum;
-    it->step = step;
-    it->value = sliderValue(it.value(), it->value);
+    if (dimension == 3) {
+        it->step3d = step;
+    } else {
+        it->step2d = step;
+    }
+    // A slider step controls future gestures, not a value supplied by the other
+    // graph editor or restored from a document. Only new bounds clamp it.
+    it->value = qBound(minimum, it->value, maximum);
     m_variables->modify(name, it->value);
     const bool valueChanged = it->value != previousValue;
     const QStringList changedNames { name };

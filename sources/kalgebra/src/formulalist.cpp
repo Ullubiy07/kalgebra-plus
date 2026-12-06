@@ -238,7 +238,8 @@ void FormulaList::publishRows()
             const auto value = m_parameters->values().value(row->parameterName);
             parameter = QJsonObject { { QStringLiteral("name"), row->parameterName },
                 { QStringLiteral("value"), value.value }, { QStringLiteral("minimum"), value.minimum },
-                { QStringLiteral("maximum"), value.maximum }, { QStringLiteral("step"), value.step } };
+                { QStringLiteral("maximum"), value.maximum },
+                { QStringLiteral("step"), value.stepForDimension(m_dimension == Dimension::ThreeD ? 3 : 2) } };
         }
         rows.append(QJsonObject { { QStringLiteral("id"), row->id }, { QStringLiteral("source"), row->expressionText },
             { QStringLiteral("version"), row->sourceVersion }, { QStringLiteral("textMode"), row->textMode },
@@ -328,13 +329,14 @@ void FormulaList::addParameters(const QString &id, const QString &name)
 
 void FormulaList::parameterValue(const QString &name, double value)
 {
-    m_parameters->setValue(name, value);
+    m_parameters->setValue(name, value, m_dimension == Dimension::ThreeD ? 3 : 2);
 }
 
 void FormulaList::parameterRange(const QString &id, double minimum, double maximum, double step)
 {
     if (auto *row = findRow(id); row && !row->parameterName.isEmpty()) {
-        if (!m_parameters->setRange(row->parameterName, minimum, maximum, step)) {
+        if (!m_parameters->setRange(row->parameterName, minimum, maximum, step,
+                m_dimension == Dimension::ThreeD ? 3 : 2)) {
             row->plotError
                 = i18n("Enter finite bounds with minimum less than maximum and a positive step, or leave step empty.");
             publishRows();

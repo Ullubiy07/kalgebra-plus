@@ -1197,6 +1197,15 @@ int main(int argc, char **argv)
         return fail("3D must use the parameter value defined in 2D");
     }
     const QString aSurfaceRow = parameterId(QStringLiteral("a"));
+    if (js(ref(aSurfaceRow) + QStringLiteral(".state.parameter.step")).toDouble() != 0.01) {
+        return fail("3D must use its own default step of 0.01 rather than inheriting the 2D step");
+    }
+    slide(aSurfaceRow, 2.347);
+    if (!wait([&] {
+            return surfaceMatches(2.35);
+        })) {
+        return fail("3D sliders must use hundredth steps and update the actual surface");
+    }
     slide(aSurfaceRow, 3);
     if (!wait([&] {
             return surfaceMatches(3);

@@ -171,11 +171,15 @@ int main(int argc, char **argv)
     surface[QStringLiteral("to")] = QStringLiteral("pi");
     QJsonObject graph3d { { QStringLiteral("format"), QStringLiteral("kalgebra-plus-graph") },
         { QStringLiteral("version"), 1 }, { QStringLiteral("dimension"), 3 },
-        { QStringLiteral("rows"), QJsonArray { surface } }, { QStringLiteral("parameters"), QJsonObject() },
+        { QStringLiteral("rows"), QJsonArray { surface } },
+        { QStringLiteral("parameters"),
+            QJsonObject { { QStringLiteral("a"),
+                QJsonObject { { QStringLiteral("value"), 1.23 }, { QStringLiteral("minimum"), -4 },
+                    { QStringLiteral("maximum"), 6 }, { QStringLiteral("step"), 0.01 } } } } },
         { QStringLiteral("view"),
             QJsonObject { { QStringLiteral("rotation"), QJsonArray { -60, 0, -135 } },
-                { QStringLiteral("center"), QJsonArray { 0, 0, 2 } },
-                { QStringLiteral("fieldOfView"), 25 }, { QStringLiteral("planeDepth"), 0 } } } };
+                { QStringLiteral("center"), QJsonArray { 0, 0, 2 } }, { QStringLiteral("fieldOfView"), 25 },
+                { QStringLiteral("planeDepth"), 0 } } } };
     auto *model2d = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions"));
     auto *model3d = window.findChild<Analitza::PlotsModel *>(QStringLiteral("main_functions3d"));
     const auto before2d = model2d->rowCount();
@@ -193,6 +197,32 @@ int main(int argc, char **argv)
     }
     if (!save(temp.filePath(QStringLiteral("saved3d.kalgebra")), 3)) {
         return fail("3D save failed");
+    }
+    auto parameterState = [&](const QString &filePath) {
+        QFile file(filePath);
+        file.open(QIODevice::ReadOnly);
+        return QJsonDocument::fromJson(file.readAll())
+            .object()
+            .value(QStringLiteral("parameters"))
+            .toObject()
+            .value(QStringLiteral("a"))
+            .toObject();
+    };
+    const auto saved3dParameter = parameterState(temp.filePath(QStringLiteral("saved3d.kalgebra")));
+    const auto paired2d = temp.filePath(QStringLiteral("paired2d.kalgebra"));
+    if (!save(paired2d, 2)) {
+        return fail("paired 2D save failed");
+    }
+    const auto saved2dParameter = parameterState(paired2d);
+    if (saved3dParameter.value(QStringLiteral("step")).toDouble() != 0.01
+        || saved2dParameter.value(QStringLiteral("step")).toDouble() != 0.25
+        || saved2dParameter.value(QStringLiteral("value")).toDouble() != 1.23 || !window.openGraphFile(paired2d, &error)
+        || !save(temp.filePath(QStringLiteral("paired2d-reopened.kalgebra")), 2)
+        || parameterState(temp.filePath(QStringLiteral("paired2d-reopened.kalgebra")))
+                .value(QStringLiteral("value"))
+                .toDouble()
+            != 1.23) {
+        return fail("documents must preserve each editor's step without snapping the shared fractional value");
     }
     auto legacy3d = graph3d;
     auto legacyView = legacy3d.value(QStringLiteral("view")).toObject();

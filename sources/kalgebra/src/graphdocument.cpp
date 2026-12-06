@@ -164,9 +164,9 @@ void KAlgebra::saveGraphFile(const QString &path, int dimension, std::function<v
     QJsonObject parameters;
     const auto values = m_plotParameters->values();
     for (auto it = values.begin(); it != values.end(); ++it) {
-        parameters[it.key()]
-            = QJsonObject { { QStringLiteral("value"), it->value }, { QStringLiteral("minimum"), it->minimum },
-                  { QStringLiteral("maximum"), it->maximum }, { QStringLiteral("step"), it->step } };
+        parameters[it.key()] = QJsonObject { { QStringLiteral("value"), it->value },
+            { QStringLiteral("minimum"), it->minimum }, { QStringLiteral("maximum"), it->maximum },
+            { QStringLiteral("step"), it->stepForDimension(dimension) } };
     }
     QJsonObject view;
     if (dimension == 2) {
@@ -237,8 +237,8 @@ bool KAlgebra::openGraphFile(const QString &path, QString *error)
         const auto value = it->toObject();
         m_plotParameters->define(it.key(), value.value(QStringLiteral("value")).toDouble());
         m_plotParameters->setRange(it.key(), value.value(QStringLiteral("minimum")).toDouble(),
-            value.value(QStringLiteral("maximum")).toDouble(), value.value(QStringLiteral("step")).toDouble());
-        m_plotParameters->setValue(it.key(), value.value(QStringLiteral("value")).toDouble());
+            value.value(QStringLiteral("maximum")).toDouble(), value.value(QStringLiteral("step")).toDouble(),
+            dimension);
     }
     graphEditor(dimension)->restoreState(document.value(QStringLiteral("rows")).toArray());
     const auto view = document.value(QStringLiteral("view")).toObject();
@@ -272,7 +272,8 @@ bool KAlgebra::openGraphFile(const QString &path, QString *error)
         const auto center = view.value(QStringLiteral("center")).toArray();
         m_graph3d->restoreView(QVector3D(rotation[0].toDouble(), rotation[1].toDouble(), rotation[2].toDouble()),
             view.value(QStringLiteral("fieldOfView")).toDouble(), view.value(QStringLiteral("planeDepth")).toDouble(),
-            center.isEmpty() ? QVector3D() : QVector3D(center[0].toDouble(), center[1].toDouble(), center[2].toDouble()));
+            center.isEmpty() ? QVector3D()
+                             : QVector3D(center[0].toDouble(), center[1].toDouble(), center[2].toDouble()));
     }
     m_tabs->setCurrentIndex(dimension == 2 ? 1 : 2);
     m_graphFiles[dimension - 2] = QFileInfo(path).absoluteFilePath();

@@ -11,6 +11,7 @@
 #include <analitza/variables.h>
 #include <analitzaplot/planecurve.h>
 #include <analitzaplot/plotsmodel.h>
+#include <analitzaplot/surface.h>
 #include <cmath>
 #include <cstdio>
 
@@ -47,7 +48,7 @@ int main(int argc, char **argv)
         row(QStringLiteral("(x,y)->x^2+y^2-4*x-a+4")), row(QStringLiteral("x->b+x")), row(QStringLiteral("x->x^2")),
         row(QStringLiteral("x->f(x)")), ranged });
     surfaceList.restoreState({ definition(QStringLiteral("a")), definition(QStringLiteral("b")),
-        row(QStringLiteral("(x,y)->a*x+y")), row(QStringLiteral("(x,y)->sin(x)*cos(y)")) });
+        row(QStringLiteral("(x,y)->cos(x)*sin(x)+a")), row(QStringLiteral("(x,y)->sin(x)*cos(y)")) });
     auto pump = [&](int milliseconds) {
         QElapsedTimer timer;
         timer.start();
@@ -73,6 +74,9 @@ int main(int argc, char **argv)
     QVector<int> surfaceUpdates(2);
     QElapsedTimer transition;
     double circleLatency = -1;
+    double surfaceLatency = -1;
+    double surfaceBuild = 0;
+    bool validSurface = true;
     QObject::connect(&model, &QAbstractItemModel::dataChanged, [&](const QModelIndex &first, const QModelIndex &last) {
         for (int i = first.row(); i <= last.row(); ++i) {
             ++updates[i];
@@ -86,6 +90,21 @@ int main(int argc, char **argv)
         &surfaces, &QAbstractItemModel::dataChanged, [&](const QModelIndex &first, const QModelIndex &last) {
             for (int i = first.row(); i <= last.row(); ++i) {
                 ++surfaceUpdates[i];
+                auto *surface = dynamic_cast<Analitza::Surface *>(
+                    surfaces.index(i, 0).data(Analitza::PlotsModel::PlotRole).value<Analitza::PlotItem *>());
+                QElapsedTimer meshTimer;
+                meshTimer.start();
+                surface->update(QVector3D(), QVector3D());
+                if (i == 0) {
+                    surfaceBuild = meshTimer.nsecsElapsed() / 1e6;
+                    surfaceLatency = transition.nsecsElapsed() / 1e6;
+                    validSurface &= !surface->vertices().isEmpty();
+                    for (const auto &point : surface->vertices()) {
+                        validSurface &= std::abs(point.z() - std::cos(point.x()) * std::sin(point.x())
+                                            - parameters->values().value(QStringLiteral("a")).value)
+                            < 1e-4;
+                    }
+                }
             }
         });
     transition.start();
@@ -97,10 +116,11 @@ int main(int argc, char **argv)
     std::printf("TIMING: circle value-to-geometry %.3f ms; 2D rebuilds %d,%d,%d,%d,%d; 3D rebuilds %d,%d\n",
         circleLatency, updates[0], updates[1], updates[2], updates[3], updates[4], surfaceUpdates[0],
         surfaceUpdates[1]);
+    std::printf("TIMING: 3D value-to-geometry %.3f ms; surface generation %.3f ms\n", surfaceLatency, surfaceBuild);
     if (baseline) {
         return 0;
     }
-    if (updates != QVector<int> { 1, 0, 0, 1, 1 } || surfaceUpdates != QVector<int> { 1, 0 }) {
+    if (updates != QVector<int> { 1, 0, 0, 1, 1 } || surfaceUpdates != QVector<int> { 1, 0 } || !validSurface) {
         std::fprintf(stderr, "FAIL: only dependent expressions, transitive functions and ranges must rebuild\n");
         return 2;
     }
@@ -131,6 +151,22 @@ int main(int argc, char **argv)
         return 7;
     }
     parameters->setRange(QStringLiteral("a"), -5, 5, 1);
+    parameters->setValue(QStringLiteral("a"), 1.25, 3);
+    pump(100);
+    auto parameter = parameters->values().value(QStringLiteral("a"));
+    if (std::abs(parameter.value - 1.25) > 1e-12 || parameter.stepForDimension(2) != 1
+        || parameter.stepForDimension(3) != 0.01) {
+        return 8;
+    }
+    parameters->setRange(QStringLiteral("a"), -5, 5, 1, 2);
+    if (std::abs(parameters->values().value(QStringLiteral("a")).value - 1.25) > 1e-12) {
+        return 9;
+    }
+    parameters->setValue(QStringLiteral("a"), 2.347, 3);
+    pump(100);
+    if (std::abs(parameters->values().value(QStringLiteral("a")).value - 2.35) > 1e-12 || !validSurface) {
+        return 10;
+    }
     // A shadowed lambda parameter is not a dependency on the global slider.
     variables->modify(QStringLiteral("g"), Analitza::Expression(QStringLiteral("a->a^2")));
     auto local = row(QStringLiteral("x->g(x)"));
@@ -146,6 +182,12 @@ int main(int argc, char **argv)
     if (localRebuilt) {
         return 6;
     }
+    parameters->define(QStringLiteral("a"), 28);
+    pump(100);
+    if (!validSurface) {
+        return 11;
+    }
+    puts("PASS: separate 2D/3D steps preserve shared fractional values and build the 3D surface at a=28");
     puts("PASS: parameter updates coalesce, preserve unrelated plots and respect transitive dependencies, ranges and "
          "local arguments");
     return 0;

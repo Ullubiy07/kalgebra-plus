@@ -19,7 +19,7 @@ Tux mascot: Larry Ewing, created with GIMP. Microsoft and Windows marks belong t
 - Edit formulas directly in the list: colors, visibility, ranges, draggable rows and keyboard navigation.
 - Separate Open/Save for 2D and 3D: `.kalgebra` files preserve formulas, colors, ranges and the view.
 - Fill 2D shapes from the color circle's context menu.
-- Parameter sliders shared between 2D and 3D: step 1 by default, adjustable bounds and steps; only dependent graphs rebuild.
+- Shared parameter values and bounds; separate slider steps: 1 in 2D, 0.01 in 3D by default. Only dependent graphs rebuild.
 - Smooth lighting and highlights on 3D surfaces.
 - Select a 2D curve, trace coordinates and see intersections, with refined crossings and tangencies for scalar functions.
 - Mouse and touchpad navigation, cached implicit curves, pinch zoom and an adaptive grid with axis labels.
@@ -49,7 +49,7 @@ For a parametric curve, try `t->vector {cos(t),sin(t)}` in Text mode with Range 
 
 Open/Save buttons sit next to the fullscreen button. Shortcuts: **Ctrl+O**, **Ctrl+S**, **Ctrl+Shift+S**.
 **Home/End** move to the beginning/end of a formula; **Shift** extends the selection.
-Parameters remain shared between 2D and 3D.
+Parameter values and bounds remain shared between 2D and 3D; each tab has its own slider step.
 
 ## Installation
 
