@@ -16,16 +16,10 @@ Tux mascot: Larry Ewing, created with GIMP. Microsoft and Windows marks belong t
 ## Changes
 
 - Visual formula input for 2D and 3D, alongside the original Text mode.
-- Edit formulas directly in the list: colors, visibility, ranges, draggable rows and keyboard navigation.
-- Separate Open/Save for 2D and 3D: `.kalgebra` files preserve formulas, colors, ranges and the view.
-- Fill 2D shapes from the color circle's context menu.
-- Shared parameter values and bounds; separate slider steps: 1 in 2D, 0.01 in 3D by default. Only dependent graphs rebuild.
-- Smooth lighting and highlights on 3D surfaces.
-- Select a 2D curve, trace coordinates and see intersections, with refined crossings and tangencies for scalar functions.
-- Mouse and touchpad navigation, cached implicit curves, pinch zoom and an adaptive grid with axis labels.
-- Sharp rendering at fractional display scales; fixes for function domains, invalid input and crashes.
-- Start in 2D; a compact Dictionary information overlay and sorted functions.
-- One web editor per formula list; a Flatpak with its own Analitza and local editor assets.
+- Editable formula rows with colors, ranges, 2D fills and parameter sliders.
+- Separate Open/Save for 2D and 3D, including formulas, parameters and view settings.
+- 2D curve tracing and intersections, smoother navigation and an adaptive grid.
+- Improved 3D lighting, sharp rendering at fractional scales and stability fixes.
 
 ## Formula input
 
