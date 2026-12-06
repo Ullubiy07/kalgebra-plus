@@ -52,6 +52,11 @@ public:
     void update(const QRectF& viewport);
     QPair<QPointF, QString> image(const QPointF &mousepos); // calculate the image of the curve based on the mouse postion 
     QLineF tangent(const QPointF &mousepos);// calculate the tangent to the curve based on the mouse 
+
+    /** Independent coordinate of a scalar Cartesian function: 0=x, 1=y, or -1. */
+    int scalarAxis() const;
+    /** Evaluate inside the configured interval; reject undefined or complex values. */
+    bool evaluateScalar(double coordinate, double &value);
 };
 
 }

@@ -39,6 +39,8 @@ class FunctionCartesian : public AbstractPlaneCurve
         QPair<QPointF, QString> image(const QPointF &mousepos) override;
         QLineF tangent(const QPointF &mousepos) override ;
         Analitza::Cn* arg() { return AbstractPlaneCurve::arg(parameters().at(0)); }
+        int scalarAxis() const override { return 0; }
+        bool evaluateScalar(double coordinate, double &value) override;
 
     protected:
         void initDerivative() {
@@ -93,7 +95,29 @@ public:
     QLineF tangent(const QPointF &mousepos) override;
     
     qreal resolution() const { return 5000; }
+    int scalarAxis() const override { return 1; }
 };
+
+bool FunctionCartesian::evaluateScalar(double coordinate, double &value)
+{
+    if (!std::isfinite(coordinate)) {
+        return false;
+    }
+    if (hasIntervals()) {
+        const auto bounds = interval(parameters().at(0));
+        if (coordinate < bounds.first || coordinate > bounds.second) {
+            return false;
+        }
+    }
+    arg()->setValue(coordinate);
+    const auto result = analyzer->calculateLambda();
+    if (!result.isCorrect() || !result.isReal()) {
+        return false;
+    }
+    const auto number = result.toReal();
+    value = number.value();
+    return !number.isComplex() && std::isfinite(value);
+}
 
 void FunctionCartesian::update(const QRectF& viewport)
 {

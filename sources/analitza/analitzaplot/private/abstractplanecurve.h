@@ -42,6 +42,11 @@ public:
     virtual QPair<QPointF, QString> image(const QPointF &mousepos) = 0;
     virtual QLineF tangent(const QPointF &mousepos) = 0;
 
+    // Scalar Cartesian functions can be evaluated without sampling or formatting
+    // a trace label. Other curve types keep their geometric intersection path.
+    virtual int scalarAxis() const { return -1; }
+    virtual bool evaluateScalar(double, double &) { return false; }
+
 protected:
     bool addPoint(const QPointF& p);
 };

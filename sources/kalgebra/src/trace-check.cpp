@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
@@ -256,6 +257,90 @@ int main(int argc, char **argv)
     if (!noIntersection(QPointF(1, 1))) {
         return fail("coincident curves must not become a row of false intersection points");
     }
+    auto preciseIntersection = [&](QPointF expected, double tolerance = 1e-7) {
+        return hoverIntersection(expected) && QLineF(traced, expected).length() < tolerance;
+    };
+    model.clear();
+    model.setResolution(832);
+    view.setViewport(QRectF(-5.123, 5.234, 10.37, -10.19));
+    add(QStringLiteral("x->x+1"), blue);
+    add(QStringLiteral("x->exp(x)"), Qt::red);
+    QElapsedTimer intersectionTimer;
+    intersectionTimer.start();
+    click(QPointF(-2, -1));
+    const auto selectionTime = intersectionTimer.nsecsElapsed();
+    if (!preciseIntersection(QPointF(0, 1), 1e-12)) {
+        return fail("a line tangent to exp(x) must expose the exact common point (0,1)");
+    }
+    intersectionTimer.restart();
+    for (int move = 0; move < 100; ++move) {
+        if (!preciseIntersection(QPointF(0, 1), 1e-12)) {
+            return fail("cached tangency coordinates must remain stable while hovering");
+        }
+    }
+    std::printf("TIMING: tangency selection %.3f ms; 100 cached hover events %.3f ms\n", selectionTime / 1e6,
+        intersectionTimer.nsecsElapsed() / 1e6);
+    model.clear();
+    add(QStringLiteral("x->x^2"), blue);
+    add(QStringLiteral("x->ln(1-x)"), Qt::red);
+    click(QPointF(1.5, 2.25));
+    if (!preciseIntersection(QPointF(0, 0), 1e-12)) {
+        return fail("the parabola/logarithm intersection must refine to (0,0)");
+    }
+    model.clear();
+    add(QStringLiteral("x->x^2"), blue);
+    add(QStringLiteral("x->2"), Qt::red);
+    click(QPointF(0.5, 0.25));
+    if (!preciseIntersection(QPointF(std::sqrt(2.0), 2)) || !preciseIntersection(QPointF(-std::sqrt(2.0), 2))) {
+        return fail("irrational crossings must be refined independently of the rendered segments");
+    }
+    model.clear();
+    add(QStringLiteral("x->(x-0.371234567)^2+1"), blue);
+    add(QStringLiteral("x->1"), Qt::red);
+    click(QPointF(2, std::pow(2 - 0.371234567, 2) + 1));
+    if (!preciseIntersection(QPointF(0.371234567, 1))) {
+        return fail("an off-grid tangency must be found without a sign change");
+    }
+    model.clear();
+    add(QStringLiteral("x->(x-0.371234567)^2+1.0000000001"), blue);
+    add(QStringLiteral("x->1"), Qt::red);
+    click(QPointF(2, std::pow(2 - 0.371234567, 2) + 1));
+    if (!noIntersection(QPointF(0.371234567, 1))) {
+        return fail("a tiny positive gap must not be reported as a tangency");
+    }
+    model.clear();
+    auto *boundedParabola = add(QStringLiteral("x->(x-0.371234567)^2"), blue);
+    boundedParabola->setInterval(QStringLiteral("x"), 0.5, 2);
+    add(QStringLiteral("x->0"), Qt::red);
+    click(QPointF(1.5, std::pow(1.5 - 0.371234567, 2)));
+    if (!noIntersection(QPointF(0.371234567, 0))) {
+        return fail("refinement must not find roots outside a configured range");
+    }
+    model.clear();
+    add(QStringLiteral("x->1/(x-0.371234567)"), blue);
+    add(QStringLiteral("x->0"), Qt::red);
+    click(QPointF(2, 1 / (2 - 0.371234567)));
+    if (!noIntersection(QPointF(0.371234567, 0))) {
+        return fail("a shifted pole must not become a numeric intersection");
+    }
+    model.clear();
+    add(QStringLiteral("x->floor(x-0.371234567)+0.5"), blue);
+    add(QStringLiteral("x->0"), Qt::red);
+    click(QPointF(1, 0.5));
+    if (!noIntersection(QPointF(0.371234567, 0))) {
+        return fail("a finite discontinuity must not become a numeric intersection");
+    }
+    model.clear();
+    add(QStringLiteral("y->y^2"), blue);
+    add(QStringLiteral("y->2"), Qt::red);
+    click(QPointF(0.25, 0.5));
+    if (!preciseIntersection(QPointF(2, std::sqrt(2.0)))) {
+        return fail("scalar curves parameterized by y must also refine their intersections");
+    }
+    puts("PASS: scalar crossings and tangencies refine against formulas; near misses, poles, jumps and ranges remain "
+         "safe");
+    view.setViewport(QRectF(-5, 5, 10, -10));
+    model.setResolution(3328);
     model.clear();
     add(QStringLiteral("x->x^2"), blue);
     add(QStringLiteral("x->x+2"), Qt::red);

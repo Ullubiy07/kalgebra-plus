@@ -18,6 +18,7 @@
  *************************************************************************************/
 
 #include "plotsview2d.h"
+#include "scalarintersections_p.h"
 
 #include <QSvgGenerator>
 #include <QList>
@@ -328,7 +329,7 @@ void PlotsView2D::updateIntersections()
     m_intersectionsDirty = false;
     m_intersections.clear();
     m_hoveredIntersection = -1;
-    const auto *selected = m_hasTrace ? traceCurve(m_traceIndex) : nullptr;
+    auto *selected = m_hasTrace ? traceCurve(m_traceIndex) : nullptr;
     if (!selected || !model()) {
         return;
     }
@@ -378,8 +379,19 @@ void PlotsView2D::updateIntersections()
     const auto viewport = currentViewport();
     for (int row = 0; row < model()->rowCount(); ++row) {
         const auto index = model()->index(row, 0);
-        const auto *other = traceCurve(index);
+        auto *other = traceCurve(index);
         if (!other || index == m_traceIndex) {
+            continue;
+        }
+        if (selected->scalarAxis() >= 0 && selected->scalarAxis() == other->scalarAxis()) {
+            for (const auto &point : ScalarIntersectionSearch(selected, other).find(viewport)) {
+                const auto screen = toWidget(point);
+                const auto key = qMakePair(qRound(screen.x() * 2), qRound(screen.y() * 2));
+                if (!seenPoints.contains(key)) {
+                    seenPoints.insert(key);
+                    m_intersections.append(point);
+                }
+            }
             continue;
         }
         // Coincident curves have no isolated intersection points. Check several

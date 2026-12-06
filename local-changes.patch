@@ -1,25 +1,27 @@
 --- a/analitzawidgets/plotsview2d.cpp
 +++ b/analitzawidgets/plotsview2d.cpp
-@@ -26,0 +27 @@
+@@ -20,0 +21 @@
++#include "scalarintersections_p.h"
+@@ -26,0 +28 @@
 +#include <QTabWidget>
-@@ -31,0 +33,4 @@
+@@ -31,0 +34,4 @@
 +#include <QNativeGestureEvent>
 +#include <QSet>
 +#include <QFontMetricsF>
 +#include <QFocusEvent>
-@@ -34,0 +40 @@
+@@ -34,0 +41 @@
 +#include <analitzaplot/planecurve.h>
-@@ -35,0 +42 @@
+@@ -35,0 +43 @@
 +#include <limits>
-@@ -49 +56 @@
+@@ -49 +57 @@
 -    this->setCursor(Qt::CrossCursor);
 +    this->setCursor(Qt::OpenHandCursor);
-@@ -56 +63 @@
+@@ -56 +64 @@
 -    defViewport = QRectF(QPointF(-10.0, 10.0), QSizeF(20.0, -20.0));
 +    defViewport = QRectF(QPointF(-8.75, 8.75), QSizeF(17.5, -17.5));
-@@ -64,0 +72 @@
+@@ -64,0 +73 @@
 +    setShowMinorGrid(true);
-@@ -67,0 +76,11 @@
+@@ -67,0 +77,11 @@
 +
 +    if (qEnvironmentVariableIsSet("KALGEBRA_START_2D")) {
 +        if (auto *tabs = qobject_cast<QTabWidget *>(parent)) {
@@ -31,7 +33,7 @@
 +            });
 +        }
 +    }
-@@ -76,2 +95,15 @@
+@@ -76,2 +96,15 @@
 -        if (buffer.isNull() || buffer.size()!=size())
 -            buffer = QPixmap(size());
 +        if (m_hasTrace) {
@@ -49,12 +51,12 @@
 +            buffer = QPixmap(pixelSize);
 +            buffer.setDevicePixelRatio(dpr);
 +        }
-@@ -85,0 +118 @@
+@@ -85,0 +119 @@
 +    paintTrace(p);
-@@ -92 +125 @@
+@@ -92 +126 @@
 -    if(!m_readonly && mode==None) {
 +    if(!m_readonly && !m_hasTrace && mode==None && !qEnvironmentVariableIsSet("KALGEBRA_HIDE_GUIDES")) {
-@@ -159,0 +193,20 @@
+@@ -159,0 +194,20 @@
 +bool PlotsView2D::event(QEvent *event)
 +{
 +    if (event->type() == QEvent::Leave && m_hoveredIntersection >= 0) {
@@ -75,7 +77,7 @@
 +    return QWidget::event(event);
 +}
 +
-@@ -162,7 +215,346 @@
+@@ -162,7 +216,357 @@
 -    QRectF viewport=currentViewport();
 -    int steps = e->angleDelta().y()/(8*15);
 -    qreal d = (-0.03*steps) + 1;
@@ -199,7 +201,7 @@
 +    m_intersectionsDirty = false;
 +    m_intersections.clear();
 +    m_hoveredIntersection = -1;
-+    const auto *selected = m_hasTrace ? traceCurve(m_traceIndex) : nullptr;
++    auto *selected = m_hasTrace ? traceCurve(m_traceIndex) : nullptr;
 +    if (!selected || !model()) {
 +        return;
 +    }
@@ -249,8 +251,19 @@
 +    const auto viewport = currentViewport();
 +    for (int row = 0; row < model()->rowCount(); ++row) {
 +        const auto index = model()->index(row, 0);
-+        const auto *other = traceCurve(index);
++        auto *other = traceCurve(index);
 +        if (!other || index == m_traceIndex) {
++            continue;
++        }
++        if (selected->scalarAxis() >= 0 && selected->scalarAxis() == other->scalarAxis()) {
++            for (const auto &point : ScalarIntersectionSearch(selected, other).find(viewport)) {
++                const auto screen = toWidget(point);
++                const auto key = qMakePair(qRound(screen.x() * 2), qRound(screen.y() * 2));
++                if (!seenPoints.contains(key)) {
++                    seenPoints.insert(key);
++                    m_intersections.append(point);
++                }
++            }
 +            continue;
 +        }
 +        // Coincident curves have no isolated intersection points. Check several
@@ -429,7 +442,7 @@
 +    painter.drawText(
 +        bubble.adjusted(7, 0, -7, 0), Qt::AlignCenter, metrics.elidedText(text, Qt::ElideRight, bubbleWidth - 14));
 +    painter.restore();
-@@ -172,0 +565,8 @@
+@@ -172,0 +577,8 @@
 +    if (!m_readonly && e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier
 +        && startTrace(e->position())) {
 +        mode = Trace;
@@ -438,7 +451,7 @@
 +        e->accept();
 +        return;
 +    }
-@@ -175,3 +575,5 @@
+@@ -175,3 +587,5 @@
 -        ant = toViewport(e->pos());
 -        this->setCursor(QCursor(Qt::PointingHandCursor));
 -        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && e->modifiers()&Qt::ControlModifier))
@@ -447,9 +460,9 @@
 +        m_panUnitsPerPixel = QPointF(currentViewport().width() / QWidget::width(),
 +                                    currentViewport().height() / QWidget::height());
 +        if(e->button()==Qt::MiddleButton || (e->button()==Qt::LeftButton && !(e->modifiers()&Qt::ControlModifier)))
-@@ -180,0 +583 @@
+@@ -180,0 +595 @@
 +        this->setCursor(mode == Pan ? Qt::ClosedHandCursor : Qt::CrossCursor);
-@@ -185,0 +589,10 @@
+@@ -185,0 +601,10 @@
 +    if (mode == Trace) {
 +        moveTrace(e->position());
 +        mode = None;
@@ -460,13 +473,13 @@
 +    if (mode == Pan && e->button() == Qt::LeftButton && QLineF(m_panStart, e->position()).length() < 3) {
 +        clearTrace();
 +    }
-@@ -189 +602 @@
+@@ -189 +614 @@
 -        this->setCursor(Qt::CrossCursor);
 +        this->setCursor(Qt::OpenHandCursor);
-@@ -218 +631 @@
+@@ -218 +643 @@
 -    this->repaint();
 +    update();
-@@ -223,0 +637,32 @@
+@@ -223,0 +649,32 @@
 +    if (!m_readonly && mode == Trace) {
 +        moveTrace(e->position());
 +        return;
@@ -499,17 +512,17 @@
 +        return;
 +    }
 +
-@@ -227,5 +672 @@
+@@ -227,5 +684 @@
 -    if(!m_readonly && mode==Pan && ant != toViewport(e->pos())){
 -        moveViewport(e->pos() - press);
 -        
 -        press = e->pos();
 -    } else if(e->buttons()&Qt::LeftButton) {
 +    if(e->buttons()&Qt::LeftButton) {
-@@ -241 +682 @@
+@@ -241 +694 @@
 -    this->repaint();
 +    update();
-@@ -245,0 +687,7 @@
+@@ -245,0 +699,7 @@
 +    if (e->key() == Qt::Key_Escape && m_hasTrace) {
 +        clearTrace();
 +        mode = None;
@@ -517,11 +530,11 @@
 +        e->accept();
 +        return;
 +    }
-@@ -276 +724,2 @@
+@@ -276 +736,2 @@
 -        buffer = QPixmap(ev->size());
 +        buffer = QPixmap((QSizeF(ev->size()) * devicePixelRatioF()).toSize());
 +        buffer.setDevicePixelRatio(devicePixelRatioF());
-@@ -313,0 +763,13 @@
+@@ -313,0 +775,13 @@
 +    m_traceIndex = QPersistentModelIndex();
 +    m_hasTrace = false;
 +    m_intersections.clear();
@@ -535,10 +548,10 @@
 +    mode = None;
 +    setCursor(m_readonly ? Qt::ArrowCursor : Qt::OpenHandCursor);
 +    QWidget::focusOutEvent(event);
-@@ -319 +781 @@
+@@ -319 +793 @@
 -    setCursor(ro ? Qt::ArrowCursor : Qt::CrossCursor);
 +    setCursor(ro ? Qt::ArrowCursor : Qt::OpenHandCursor);
-@@ -338,0 +801,3 @@
+@@ -338,0 +813,3 @@
 +    if (m_hasTrace && m_traceIndex.isValid()) {
 +        return m_traceIndex.row();
 +    }
@@ -1214,14 +1227,41 @@
 +++ b/analitzaplot/private/backends/cartesiancurve.cpp
 @@ -25,0 +26 @@
 +#include <algorithm>
-@@ -212,3 +213,3 @@
+@@ -40,0 +42,2 @@
++        int scalarAxis() const override { return 0; }
++        bool evaluateScalar(double coordinate, double &value) override;
+@@ -94,0 +98 @@
++    int scalarAxis() const override { return 1; }
+@@ -95,0 +100,21 @@
++
++bool FunctionCartesian::evaluateScalar(double coordinate, double &value)
++{
++    if (!std::isfinite(coordinate)) {
++        return false;
++    }
++    if (hasIntervals()) {
++        const auto bounds = interval(parameters().at(0));
++        if (coordinate < bounds.first || coordinate > bounds.second) {
++            return false;
++        }
++    }
++    arg()->setValue(coordinate);
++    const auto result = analyzer->calculateLambda();
++    if (!result.isCorrect() || !result.isReal()) {
++        return false;
++    }
++    const auto number = result.toReal();
++    value = number.value();
++    return !number.isComplex() && std::isfinite(value);
++}
+@@ -212,3 +237,3 @@
 -    double step = double((-l_lim+r_lim)/m_resolution);
 -    bool jumping=true;
 -    for(double x=l_lim; x<r_lim-step; x+=step) {
 +    const double step = (r_lim - l_lim) / m_resolution;
 +    int segmentStart = 0;
 +    auto sample = [this](double x, QPointF &point, bool &discrete) {
-@@ -216,20 +217,84 @@
+@@ -216,20 +241,84 @@
 -        Analitza::Cn y = analyzer->calculateLambda().toReal();
 -        QPointF p(x, y.value());
 -        bool ch=addPoint(p);
@@ -1326,7 +1366,7 @@
 +            segmentStart = points.size();
 +        }
 +    }
-@@ -256,2 +321,2 @@
+@@ -256,2 +345,2 @@
 -        l_lim=viewport.left();
 -        r_lim=viewport.right();
 +        l_lim = qMin(viewport.top(), viewport.bottom());
@@ -1506,3 +1546,263 @@
 +        GLfloat m_depth;
 @@ -165,0 +173 @@
 +        QVector3D m_viewCenter;
+--- a/analitzaplot/planecurve.h
++++ b/analitzaplot/planecurve.h
+@@ -54,0 +55,5 @@
++
++    /** Independent coordinate of a scalar Cartesian function: 0=x, 1=y, or -1. */
++    int scalarAxis() const;
++    /** Evaluate inside the configured interval; reject undefined or complex values. */
++    bool evaluateScalar(double coordinate, double &value);
+--- a/analitzaplot/planecurve.cpp
++++ b/analitzaplot/planecurve.cpp
+@@ -70,0 +71,10 @@
++
++int PlaneCurve::scalarAxis() const
++{
++    return static_cast<AbstractPlaneCurve *>(backend())->scalarAxis();
++}
++
++bool PlaneCurve::evaluateScalar(double coordinate, double &value)
++{
++    return static_cast<AbstractPlaneCurve *>(backend())->evaluateScalar(coordinate, value);
++}
+--- a/analitzaplot/private/abstractplanecurve.h
++++ b/analitzaplot/private/abstractplanecurve.h
+@@ -44,0 +45,5 @@
++    // Scalar Cartesian functions can be evaluated without sampling or formatting
++    // a trace label. Other curve types keep their geometric intersection path.
++    virtual int scalarAxis() const { return -1; }
++    virtual bool evaluateScalar(double, double &) { return false; }
++
+--- a/analitzawidgets/CMakeLists.txt
++++ b/analitzawidgets/CMakeLists.txt
+@@ -8,0 +9 @@
++    scalarintersections_p.h
+--- a/analitzawidgets/scalarintersections_p.h
++++ b/analitzawidgets/scalarintersections_p.h
+@@ -0,0 +1,224 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// SPDX-FileCopyrightText: 2026 Ullubiy Saygitov
++
++#ifndef ANALITZA_SCALARINTERSECTIONS_P_H
++#define ANALITZA_SCALARINTERSECTIONS_P_H
++
++#include <algorithm>
++#include <analitzaplot/planecurve.h>
++#include <cmath>
++#include <limits>
++
++namespace {
++
++class ScalarIntersectionSearch {
++public:
++    ScalarIntersectionSearch(Analitza::PlaneCurve *first, Analitza::PlaneCurve *second)
++        : m_first(first)
++        , m_second(second)
++        , m_axis(first->scalarAxis())
++    {
++    }
++
++    QVector<QPointF> find(const QRectF &viewport)
++    {
++        const auto bounds = viewport.normalized();
++        double lower = m_axis == 0 ? bounds.left() : bounds.top();
++        double upper = m_axis == 0 ? bounds.right() : bounds.bottom();
++        for (auto *curve : { m_first, m_second }) {
++            if (curve->hasIntervals()) {
++                const auto interval = curve->interval(m_axis == 0 ? QStringLiteral("x") : QStringLiteral("y"));
++                lower = std::max(lower, interval.first);
++                upper = std::min(upper, interval.second);
++            }
++        }
++        if (!std::isfinite(lower) || !std::isfinite(upper) || lower >= upper) {
++            return { };
++        }
++
++        // Bound the broad search independently of rendering quality. Reuse
++        // distributed curve coordinates as well, including domain boundaries.
++        QVector<double> coordinates;
++        for (int i = 0; i <= 512; ++i) {
++            coordinates.append(i == 512 ? upper : lower + (upper - lower) * (i / 512.0));
++        }
++        if (lower < 0 && upper > 0) {
++            coordinates.append(0);
++        }
++        for (auto *curve : { m_first, m_second }) {
++            const auto &points = curve->points();
++            const int stride = std::max(1, int(points.size() / 256));
++            for (int i = 0; i < points.size(); i += stride) {
++                const double coordinate = m_axis == 0 ? points[i].x() : points[i].y();
++                if (std::isfinite(coordinate) && coordinate >= lower && coordinate <= upper) {
++                    coordinates.append(coordinate);
++                }
++            }
++        }
++        std::sort(coordinates.begin(), coordinates.end());
++        coordinates.erase(std::unique(coordinates.begin(), coordinates.end()), coordinates.end());
++        QVector<Sample> samples;
++        bool coincident = true;
++        int validCount = 0;
++        for (double coordinate : coordinates) {
++            const auto sample = evaluate(coordinate);
++            samples.append(sample);
++            if (sample.valid) {
++                ++validCount;
++                coincident &= isRoot(sample);
++            }
++        }
++        if (validCount == 0 || (validCount >= 7 && coincident)) {
++            return { };
++        }
++
++        for (int i = 0; i < samples.size() && m_budget > 0 && m_roots.size() < 128; ++i) {
++            const auto &center = samples[i];
++            if (!center.valid) {
++                continue;
++            }
++            // A run of equal samples is not an isolated intersection.
++            if (isRoot(center)) {
++                if ((i == 0 || !isRoot(samples[i - 1])) && (i + 1 == samples.size() || !isRoot(samples[i + 1]))) {
++                    append(center, bounds);
++                }
++                continue;
++            }
++            if (i > 0 && samples[i - 1].valid && !isRoot(samples[i - 1]) && oppositeSigns(samples[i - 1], center)) {
++                append(bisect(samples[i - 1], center), bounds);
++            }
++            if (i == 0 || i + 1 == samples.size()) {
++                continue;
++            }
++            const auto &left = samples[i - 1];
++            const auto &right = samples[i + 1];
++            if (left.valid && right.valid && !oppositeSigns(left, center) && !oppositeSigns(center, right)
++                && std::abs(center.difference) < std::abs(left.difference)
++                && std::abs(center.difference) < std::abs(right.difference)) {
++                append(minimize(left, center, right), bounds);
++            }
++        }
++        return m_roots;
++    }
++
++private:
++    struct Sample {
++        double coordinate = 0;
++        double first = 0;
++        double second = 0;
++        double difference = 0;
++        bool valid = false;
++    };
++
++    Sample evaluate(double coordinate)
++    {
++        Sample sample;
++        sample.coordinate = coordinate;
++        if (m_budget-- <= 0 || !m_first->evaluateScalar(coordinate, sample.first)
++            || !m_second->evaluateScalar(coordinate, sample.second)) {
++            return sample;
++        }
++        sample.difference = sample.first - sample.second;
++        sample.valid = std::isfinite(sample.difference);
++        return sample;
++    }
++
++    static bool isRoot(const Sample &sample)
++    {
++        const double scale = std::max({ 1.0, std::abs(sample.first), std::abs(sample.second) });
++        return sample.valid && std::abs(sample.difference) <= 64 * std::numeric_limits<double>::epsilon() * scale;
++    }
++
++    static bool oppositeSigns(const Sample &first, const Sample &second)
++    {
++        return std::signbit(first.difference) != std::signbit(second.difference);
++    }
++
++    Sample bisect(Sample left, Sample right)
++    {
++        Sample best = std::abs(left.difference) < std::abs(right.difference) ? left : right;
++        for (int iteration = 0; iteration < 64 && m_budget > 0; ++iteration) {
++            const double middle = left.coordinate + (right.coordinate - left.coordinate) / 2;
++            if (middle == left.coordinate || middle == right.coordinate) {
++                break;
++            }
++            const auto sample = evaluate(middle);
++            if (!sample.valid) {
++                return { }; // An undefined point is not a root bracket.
++            }
++            if (std::abs(sample.difference) < std::abs(best.difference)) {
++                best = sample;
++            }
++            if (sample.difference == 0) {
++                return sample;
++            }
++            if (oppositeSigns(left, sample)) {
++                right = sample;
++            } else {
++                left = sample;
++            }
++        }
++        // A pole or finite jump can change sign without ever attaining zero.
++        return isRoot(best) ? best : Sample { };
++    }
++
++    Sample minimize(const Sample &left, const Sample &center, const Sample &right)
++    {
++        double lower = left.coordinate;
++        double upper = right.coordinate;
++        constexpr double ratio = 0.6180339887498948482;
++        auto first = evaluate(upper - ratio * (upper - lower));
++        auto second = evaluate(lower + ratio * (upper - lower));
++        Sample best = center;
++        for (int iteration = 0; iteration < 64 && m_budget > 0; ++iteration) {
++            if (!first.valid || !second.valid) {
++                return { };
++            }
++            for (const auto &sample : { first, second }) {
++                if (std::abs(sample.difference) < std::abs(best.difference)) {
++                    best = sample;
++                }
++            }
++            const double tolerance
++                = 8 * std::numeric_limits<double>::epsilon() * std::max({ 1.0, std::abs(lower), std::abs(upper) });
++            if (upper - lower <= tolerance) {
++                break;
++            }
++            if (std::abs(first.difference) < std::abs(second.difference)) {
++                upper = second.coordinate;
++                second = first;
++                first = evaluate(upper - ratio * (upper - lower));
++            } else {
++                lower = first.coordinate;
++                first = second;
++                second = evaluate(lower + ratio * (upper - lower));
++            }
++        }
++        // Proximity on screen alone is insufficient: require agreement of the
++        // actual function values, including at a tangency without a sign change.
++        return isRoot(best) ? best : Sample { };
++    }
++
++    void append(const Sample &sample, const QRectF &bounds)
++    {
++        if (!isRoot(sample)) {
++            return;
++        }
++        const double value = sample.first / 2 + sample.second / 2;
++        const QPointF point = m_axis == 0 ? QPointF(sample.coordinate, value) : QPointF(value, sample.coordinate);
++        if (!bounds.contains(point)) {
++            return;
++        }
++        m_roots.append(point);
++    }
++
++    Analitza::PlaneCurve *m_first;
++    Analitza::PlaneCurve *m_second;
++    int m_axis;
++    int m_budget = 8192; // Function-pair evaluations, including all refinement.
++    QVector<QPointF> m_roots;
++};
++
++}
++
++#endif

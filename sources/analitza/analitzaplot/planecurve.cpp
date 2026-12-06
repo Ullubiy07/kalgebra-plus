@@ -68,3 +68,13 @@ QLineF PlaneCurve::tangent(const QPointF &mousepos)
     Q_ASSERT(backend());
     return static_cast<AbstractPlaneCurve*>(backend())->tangent(mousepos);
 }
+
+int PlaneCurve::scalarAxis() const
+{
+    return static_cast<AbstractPlaneCurve *>(backend())->scalarAxis();
+}
+
+bool PlaneCurve::evaluateScalar(double coordinate, double &value)
+{
+    return static_cast<AbstractPlaneCurve *>(backend())->evaluateScalar(coordinate, value);
+}

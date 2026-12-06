@@ -6,6 +6,7 @@ endif(IEEEFP_DIR)
 
 set(analitzaplot_SRCS
     plotsview2d.cpp
+    scalarintersections_p.h
     plotsview3d_es.cpp
     expressionedit.cpp
 )

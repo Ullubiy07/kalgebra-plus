@@ -21,7 +21,7 @@ Tux mascot: Larry Ewing, created with GIMP. Microsoft and Windows marks belong t
 - Fill 2D shapes from the color circle's context menu.
 - Parameter sliders with adjustable bounds and steps, shared between 2D and 3D.
 - Smooth lighting and highlights on 3D surfaces.
-- Select a 2D curve, drag a coordinate point along it and see intersections with other curves.
+- Select a 2D curve, trace coordinates and see intersections, with refined crossings and tangencies for scalar functions.
 - Mouse and touchpad navigation, pinch zoom and an adaptive grid with axis labels.
 - Sharp rendering at fractional display scales; fixes for function domains, invalid input and crashes.
 - Start in 2D; a compact Dictionary information overlay and sorted functions.
